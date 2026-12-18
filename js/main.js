@@ -848,7 +848,7 @@ async function exportSongWav() {
   toast(`Rendering your song… this takes about ${secs} seconds.`, false, 120000);
   try {
     await player.stop();
-    const buf = await renderAudio(state.project, state.stems, { song: true });
+    const buf = await renderAudio(state.project, state.stems, { song: true, trim: true });
     downloadBytes(encodeWav(buf), `${safeName(state.project.name)}.wav`, 'audio/wav');
     toast('Song WAV downloaded.');
   } catch (e) { console.error(e); toast('Rendering failed: ' + (e.message || e), true); }

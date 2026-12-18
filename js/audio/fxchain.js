@@ -10,9 +10,15 @@ export class FxChain {
     const T = window.Tone;
     this.s = { ...DEFAULT_SOUND, ...settings };
     this.input = new T.Gain(1);
-    this.wah = new T.AutoWah({ baseFrequency: 120, octaves: 5, sensitivity: -30, Q: 4, wet: 0 });
+    this.wah = new T.AutoWah({ baseFrequency: 250, octaves: 3.5, sensitivity: -30, Q: 2.5, wet: 0 });
     this.drive = new T.Distortion({ distortion: 0.4, oversample: '2x', wet: 0 });
-    this.driveTone = new T.Filter({ type: 'lowpass', frequency: 20000, Q: 0.5 });
+    // Speaker-cabinet roll-off after the drive: steep (24 dB/octave), like a real guitar speaker, so
+    // distortion sounds warm instead of fizzy.
+    this.driveTone = new T.Filter({ type: "lowpass", frequency: 20000, Q: 0.6, rolloff: -24 });
+    // Amp-cabinet "body": a warm mid bump that grows with grit, so driven guitars sound full, not fizzy.
+    this.body = new T.Filter({ type: "peaking", frequency: 480, Q: 0.8, gain: 0 });
+    // Level match: distortion makes things much louder; turn it back down so Grit changes tone, not volume.
+    this.driveTrim = new T.Gain(1);
     this.chorus = new T.Chorus({ frequency: 1.5, delayTime: 3.5, depth: 0.7, wet: 0 }).start();
     this.phaser = new T.Phaser({ frequency: 0.4, octaves: 3, baseFrequency: 400, wet: 0 });
     this.wobble = new T.Vibrato({ frequency: 0.6, depth: 0, wet: 1 });
@@ -23,7 +29,7 @@ export class FxChain {
     this.verb = new T.Reverb({ decay: 2.5, preDelay: 0.02, wet: 0.15 });
     this.out = new T.Volume(0);
     this.output = this.out;
-    this.input.chain(this.wah, this.drive, this.driveTone, this.chorus, this.phaser, this.wobble, this.lowCut, this.tone, this.comp, this.echo, this.verb, this.out);
+    this.input.chain(this.wah, this.drive, this.driveTone, this.body, this.driveTrim, this.chorus, this.phaser, this.wobble, this.lowCut, this.tone, this.comp, this.echo, this.verb, this.out);
     this.ready = this.verb.ready || Promise.resolve();
     this._decay = 2.5;
     this.apply(this.s, true);
@@ -36,7 +42,9 @@ export class FxChain {
     ramp(this.wah.wet, s.wah * 0.9);
     this.drive.distortion = 0.25 + s.grit * 0.75;
     ramp(this.drive.wet, Math.min(1, s.grit * 1.3));
-    ramp(this.driveTone.frequency, s.grit > 0 ? 9000 - s.grit * 4500 : 20000);
+    ramp(this.driveTone.frequency, s.grit > 0 ? 7000 - s.grit * 3200 : 20000);
+    ramp(this.body.gain, s.grit * 6);
+    ramp(this.driveTrim.gain, Math.pow(10, (-s.grit * 13) / 20));
     ramp(this.chorus.wet, s.chorus * 0.8);
     ramp(this.phaser.wet, s.phaser * 0.8);
     ramp(this.wobble.depth, s.lofi * 0.12);
@@ -60,25 +68,30 @@ export class FxChain {
 
   dispose() {
     clearTimeout(this._decayTimer);
-    [this.input, this.wah, this.drive, this.driveTone, this.chorus, this.phaser, this.wobble, this.lowCut, this.tone, this.comp, this.echo, this.verb, this.out]
+    [this.input, this.wah, this.drive, this.driveTone, this.body, this.driveTrim, this.chorus, this.phaser, this.wobble, this.lowCut, this.tone, this.comp, this.echo, this.verb, this.out]
       .forEach((n) => { try { n.dispose(); } catch (e) { /* already gone */ } });
   }
 }
 
-// Master bus: gentle glue compression and a limiter, plus analysers for the visuals.
+// Master bus: rumble filter, gentle glue compression, a limiter and a soft safety clip, plus analysers
+// for the visuals. (Exports also go through a true brick-wall limiter afterwards, see export/render.js.)
 export class MasterBus {
   constructor(toDestination = true) {
     const T = window.Tone;
     this.input = new T.Gain(0.75);
+    // Below ~28 Hz is felt more than heard, and on most speakers not at all; it only eats headroom.
+    this.rumble = new T.Filter({ type: "highpass", frequency: 28, Q: 0.7 });
     this.comp = new T.Compressor({ threshold: -14, ratio: 2.5, attack: 0.02, release: 0.2 });
-    this.limiter = new T.Limiter(-1);
-    this.fft = new T.Analyser('fft', 256);
-    this.wave = new T.Analyser('waveform', 512);
-    this.input.chain(this.comp, this.limiter);
-    this.limiter.connect(this.fft);
-    this.limiter.connect(this.wave);
-    if (toDestination) this.limiter.toDestination();
-    this.output = this.limiter;
+    this.limiter = new T.Limiter(-2);
+    // Soft clip: straight up to 0.8, then rounds off smoothly below 1.0 instead of crackling.
+    this.clip = new T.WaveShaper((x) => { const a = Math.abs(x); return a <= 0.8 ? x : Math.sign(x) * (0.8 + 0.18 * Math.tanh((a - 0.8) / 0.18)); }, 2048);
+    this.fft = new T.Analyser("fft", 256);
+    this.wave = new T.Analyser("waveform", 512);
+    this.input.chain(this.rumble, this.comp, this.limiter, this.clip);
+    this.clip.connect(this.fft);
+    this.clip.connect(this.wave);
+    if (toDestination) this.clip.toDestination();
+    this.output = this.clip;
   }
-  dispose() { [this.input, this.comp, this.limiter, this.fft, this.wave].forEach((n) => n.dispose()); }
+  dispose() { [this.input, this.rumble, this.comp, this.limiter, this.clip, this.fft, this.wave].forEach((n) => n.dispose()); }
 }

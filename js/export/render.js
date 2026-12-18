@@ -4,7 +4,7 @@ import { MasterBus } from '../audio/fxchain.js';
 import { instrumentById } from '../data/instruments.js';
 import { stemEvents, songBeats, audibleStems } from '../song.js';
 
-export async function renderStems(project, stems, { song = true, tail = 3 } = {}) {
+export async function renderStems(project, stems, { song = true, tail = 3, trim = false } = {}) {
   const T = window.Tone;
   const beats = song ? songBeats(project) : Math.max(...stems.map((s) => s.phrase.bars * 4));
   const spb = 60 / project.bpm;
@@ -25,7 +25,71 @@ export async function renderStems(project, stems, { song = true, tail = 3 } = {}
     }
     tr.start(0);
   }, duration, 2, 44100);
-  return buffer.get ? buffer.get() : buffer;
+  let out = buffer.get ? buffer.get() : buffer;
+  limitBuffer(out);
+  if (trim) out = trimSilence(out);
+  return out;
+}
+
+// Brick-wall limiter with look-ahead, run on the finished audio: nothing ever goes above the ceiling
+// (-1 dBFS), so exports never crackle. Quiet parts are untouched; only the loudest peaks are turned down,
+// smoothly (5 ms look-ahead, 120 ms release).
+export function limitBuffer(buf, ceilingDb = -1) {
+  const ceil = Math.pow(10, ceilingDb / 20);
+  const sr = buf.sampleRate;
+  const n = buf.length;
+  const chans = [...Array(buf.numberOfChannels)].map((_, c) => buf.getChannelData(c));
+  const look = Math.max(1, Math.round(sr * 0.005));
+  const rel = Math.exp(-1 / (sr * 0.12));
+  // Gain each sample needs on its own.
+  const need = new Float32Array(n);
+  let any = false;
+  for (let i = 0; i < n; i++) {
+    let a = 0;
+    for (const ch of chans) { const v = Math.abs(ch[i]); if (v > a) a = v; }
+    need[i] = a > ceil ? ceil / a : 1;
+    if (need[i] < 1) any = true;
+  }
+  if (!any) return buf;
+  // Look ahead: the gain must already be down when a peak arrives (running minimum over the next `look` samples).
+  const ahead = new Float32Array(n);
+  const dq = [];
+  for (let i = n - 1; i >= 0; i--) {
+    while (dq.length && need[dq[dq.length - 1]] >= need[i]) dq.pop();
+    dq.push(i);
+    while (dq[0] > i + look) dq.shift();
+    ahead[i] = need[dq[0]];
+  }
+  // Smooth the drop with a moving average over the look-ahead window. At a peak, every value in its
+  // window already includes that peak, so the average is never above the gain the peak needs.
+  let acc = 0;
+  let g = 1;
+  for (let i = 0; i < n; i++) {
+    acc += ahead[i];
+    if (i >= look) acc -= ahead[i - look];
+    const smooth = acc / Math.min(i + 1, look);
+    g = Math.min(smooth, 1 - (1 - g) * rel); // instant enough down, slow release up
+    for (const ch of chans) { let v = ch[i] * g; if (v > ceil) v = ceil; else if (v < -ceil) v = -ceil; ch[i] = v; }
+  }
+  return buf;
+}
+
+// Cuts the silence after the last sound (keeps a short ring-out and fades the very end).
+export function trimSilence(buf, thresholdDb = -60, keep = 0.4) {
+  const thr = Math.pow(10, thresholdDb / 20);
+  const chans = [...Array(buf.numberOfChannels)].map((_, c) => buf.getChannelData(c));
+  let last = 0;
+  for (let i = buf.length - 1; i >= 0; i--) { if (chans.some((ch) => Math.abs(ch[i]) > thr)) { last = i; break; } }
+  const len = Math.min(buf.length, last + Math.round(buf.sampleRate * keep));
+  if (len >= buf.length - buf.sampleRate * 0.05) return buf;
+  const out = new AudioBuffer({ length: Math.max(1, len), numberOfChannels: buf.numberOfChannels, sampleRate: buf.sampleRate });
+  const fade = Math.min(len, Math.round(buf.sampleRate * 0.05));
+  chans.forEach((ch, c) => {
+    const d = ch.slice(0, len);
+    for (let i = 0; i < fade; i++) d[len - 1 - i] *= i / fade;
+    out.copyToChannel(d, c);
+  });
+  return out;
 }
 
 export function encodeWav(audioBuffer) {

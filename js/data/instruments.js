@@ -52,9 +52,9 @@ export const INSTRUMENTS = [
   kit('kit_cinematic', 'Cinematic kit', 'cinematic', { desc: 'Taiko-like booms and huge hits', fx: { space: 0.7 }, kw: ['epic', 'cinematic', 'trailer'] }),
 
   // Bass
-  syn('bass_808', '808 bass', 'bass', 'bass', '808', [24, 48], { desc: 'Long booming sub with glide', kw: ['808', 'trap'], program: 39 }),
-  syn('bass_sub', 'Sub bass', 'bass', 'bass', 'sub', [24, 48], { desc: 'Pure deep sine sub', kw: ['sub', 'deep'], program: 39 }),
-  syn('bass_reese', 'Reese bass', 'bass', 'bass', 'reese', [24, 52], { desc: 'Wide detuned growling bass', kw: ['reese', 'dnb', 'dubstep'], program: 39 }),
+  syn('bass_808', '808 bass', 'bass', 'bass', '808', [28, 50], { desc: 'Long booming sub with glide', kw: ['808', 'trap'], program: 39 }),
+  syn('bass_sub', 'Sub bass', 'bass', 'bass', 'sub', [28, 50], { desc: 'Pure deep sine sub', kw: ['sub', 'deep'], program: 39 }),
+  syn('bass_reese', 'Reese bass', 'bass', 'bass', 'reese', [28, 52], { desc: 'Wide detuned growling bass', kw: ['reese', 'dnb', 'dubstep'], program: 39 }),
   syn('bass_acid', 'Acid bass', 'bass', 'bass', 'acid', [28, 55], { desc: 'Squelchy resonant synth bass', kw: ['acid', 'techno'], program: 39 }),
   syn('bass_synth', 'Synth bass', 'bass', 'bass', 'synthbass', [28, 55], { desc: 'Punchy analog-style bass', kw: ['synth bass', 'pop'], program: 39 }),
   sf('bass_finger', 'Electric bass (finger)', 'bass', 'bass', 'electric_bass_finger', [28, 55], { release: 0.2, kw: ['bass guitar', 'funk', 'soul'], program: 33 }),

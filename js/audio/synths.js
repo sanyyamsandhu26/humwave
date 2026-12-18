@@ -32,7 +32,7 @@ export function createSynth(preset) {
   switch (preset) {
     case '808': {
       const s = new T.MonoSynth({
-        oscillator: { type: 'sine' }, volume: -2,
+        oscillator: { type: 'sine' }, volume: -5, // was -2: too hot next to other parts; exports are limited anyway
         envelope: { attack: 0.004, decay: 0.4, sustain: 0.8, release: 0.3 },
         filter: { type: 'lowpass', frequency: 3000, Q: 0.5 },
         filterEnvelope: { attack: 0.001, decay: 0.08, sustain: 0.3, release: 0.2, baseFrequency: 300, octaves: 3 },
@@ -43,7 +43,7 @@ export function createSynth(preset) {
     }
     case 'sub': {
       const s = new T.MonoSynth({
-        oscillator: { type: 'sine' }, volume: -1,
+        oscillator: { type: 'sine' }, volume: -5,
         envelope: { attack: 0.01, decay: 0.2, sustain: 0.9, release: 0.25 },
         filter: { type: 'lowpass', frequency: 1200 }, filterEnvelope: { baseFrequency: 1200, octaves: 0 },
       });
