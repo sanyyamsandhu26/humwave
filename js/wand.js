@@ -186,7 +186,11 @@ export function addFlair(notes, project, inst, sound, r) {
   const bluesy = ['blues', 'minorPent'].includes(project.scale);
   notes.forEach((n, i) => {
     const next = notes[i + 1];
-    if (n.d >= 0.5 && r.chance(0.55)) {
+    if (inst.deep && guitarish && n.d >= 0.5 && r.chance(0.55)) {
+      // Real guitar: bend or slide into the note on the recording itself, and add vibrato to long notes.
+      const how = bluesy && r.chance(0.6) ? { bend: r.chance(0.5) ? -1 : -2 } : { slide: r.chance(0.5) ? -2 : -1 };
+      out.push({ ...n, ...how, vib: n.d >= 1 ? true : undefined });
+    } else if (n.d >= 0.5 && r.chance(0.55)) {
       // Slide or grace note into the note (like a bend or a hammer-on).
       const from = bluesy || guitarish ? n.m - (r.chance(0.5) ? 1 : 2) : stepInScale(n.m, -1, project.key, project.scale);
       out.push({ t: n.t, d: 0.125, m: from, v: n.v * 0.75 });

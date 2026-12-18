@@ -50,7 +50,7 @@ export class Player {
     const tr = this.transport();
     const spb = 60 / tr.bpm.value;
     const part = new T.Part((time, ev) => {
-      if (!(midiOut.enabled && midiOut.muteApp)) voice.play(ev.m, time, ev.d * spb, ev.v, { glide: ev.glide });
+      if (!(midiOut.enabled && midiOut.muteApp)) voice.play(ev.m, time, ev.d * spb, ev.v, ev);
       midiOut.note(ev.drum ? 9 : channel, ev.m, ev.v, time, ev.d * spb);
     }, events.map((e) => [`${Math.round(e.t * tr.PPQ)}i`, e]));
     part.start(0);

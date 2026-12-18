@@ -18,9 +18,10 @@ export async function renderStems(project, stems, { song = true, tail = 3, trim 
     for (const s of list) {
       const voice = new Voice(instrumentById(s.instrumentId), s.sound, master.input);
       await voice.ready;
+      await voice.complete; // every loudness layer and take, not just the quick-start core
       const evs = stemEvents(s, project, { song, loopBeats: beats });
       evs.forEach((e) => {
-        tr.schedule((time) => voice.play(e.m, time, e.d * spb, e.v, { glide: e.glide }), `${Math.round(e.t * tr.PPQ)}i`);
+        tr.schedule((time) => voice.play(e.m, time, e.d * spb, e.v, e), `${Math.round(e.t * tr.PPQ)}i`);
       });
     }
     tr.start(0);

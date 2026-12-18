@@ -201,7 +201,21 @@ export function framesToNotes(frames) {
     if (mid.length < 3) mid = tuned.slice(s.start, s.end).filter((v) => v != null);
     let pk = 0;
     for (let i = s.start; i < s.end; i++) pk = Math.max(pk, frames[i].rms);
-    return { start: frames[s.start].t, end: frames[Math.min(frames.length - 1, s.end - 1)].t + 0.01, midi: median(mid), vel: Math.min(1, 0.35 + (pk / peak) * 0.65) };
+    const midi = median(mid);
+    // Expression in the hum: a scoop up into the note (sung or hummed from below) and vibrato on held notes.
+    let scoop = 0, vib = false;
+    if (midi != null) {
+      const head = tuned.slice(s.start, Math.min(a, s.start + 6)).filter((v) => v != null);
+      if (head.length >= 2) { const d = median(head) - midi; if (d <= -0.7 && d >= -3.2) scoop = Math.round(d); }
+      if (mid.length >= 20) {
+        // Vibrato: the pitch keeps crossing its centre by more than a quarter of a semitone.
+        let cross = 0, dev = 0;
+        for (let k = 1; k < mid.length; k++) { if ((mid[k] - midi) * (mid[k - 1] - midi) < 0) cross++; dev += Math.abs(mid[k] - midi); }
+        dev /= mid.length;
+        vib = dev > 0.12 && cross >= 4;
+      }
+    }
+    return { start: frames[s.start].t, end: frames[Math.min(frames.length - 1, s.end - 1)].t + 0.01, midi, vel: Math.min(1, 0.35 + (pk / peak) * 0.65), scoop, vib };
   }).filter((n) => n.midi != null);
 
   // Very short pieces (under 110 ms) are usually a scoop into the next note or a fall-off from the
@@ -213,7 +227,11 @@ export function framesToNotes(frames) {
     const prev = merged[merged.length - 1];
     const next = notes[i + 1];
     if (dur < 0.11) {
-      if (next && next.start - n.end < 0.03 && next.end - next.start > dur) { notes[i + 1] = { ...next, start: n.start, vel: Math.max(next.vel, n.vel) }; continue; }
+      if (next && next.start - n.end < 0.03 && next.end - next.start > dur) {
+        const d = Math.round(n.midi - next.midi);
+        notes[i + 1] = { ...next, start: n.start, vel: Math.max(next.vel, n.vel), scoop: next.scoop || (d <= -1 && d >= -3 ? d : 0) };
+        continue;
+      }
       if (prev && n.start - prev.end < 0.03) { prev.end = n.end; continue; }
       if (dur < 0.06) continue;
     }

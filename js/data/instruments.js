@@ -25,6 +25,11 @@ const sf = (id, name, cat, role, sample, range, extra = {}) => ({
   id, name, cat, role, src: { type: 'sf', name: sample, bank: extra.bank || 'FluidR3_GM' }, range,
   release: extra.release ?? 0.6, fx: extra.fx || {}, kw: extra.kw || [], program: extra.program, desc: extra.desc || '',
 });
+// Deep instruments: real multisampled recordings in /samples (loudness layers, several takes per note,
+// release noises). Played by js/audio/sampler.js with bends, slides and vibrato on the real recording.
+const deep = (id, name, cat, role, dir, range, extra = {}) => ({
+  id, name, cat, role, src: { type: 'deep', dir }, range, fx: extra.fx || {}, kw: extra.kw || [], program: extra.program, desc: extra.desc || '', deep: true, mute: !!extra.mute,
+});
 const syn = (id, name, cat, role, preset, range, extra = {}) => ({
   id, name, cat, role, src: { type: 'synth', preset }, range, fx: extra.fx || {}, kw: extra.kw || [], program: extra.program ?? 81, desc: extra.desc || '',
 });
@@ -64,9 +69,9 @@ export const INSTRUMENTS = [
   sf('bass_upright', 'Upright bass', 'bass', 'bass', 'acoustic_bass', [28, 55], { release: 0.3, kw: ['upright', 'jazz', 'double bass'], program: 32 }),
 
   // Keys
-  sf('piano_grand', 'Grand piano', 'keys', 'chords', 'acoustic_grand_piano', [36, 96], { release: 1, kw: ['piano'], program: 0 }),
-  sf('piano_bright', 'Bright piano', 'keys', 'chords', 'bright_acoustic_piano', [36, 96], { release: 1, kw: ['bright piano'], program: 1 }),
-  sf('ep_1', 'Electric piano (Rhodes style)', 'keys', 'chords', 'electric_piano_1', [36, 90], { release: 0.8, kw: ['rhodes', 'electric piano', 'ep'], program: 4 }),
+  deep('piano_grand', 'Grand piano', 'keys', 'chords', 'piano-grand', [36, 96], { kw: ['piano', 'steinway', 'grand'], program: 0, desc: 'Steinway grand, 5 touch levels' }),
+  deep('piano_bright', 'Bright piano', 'keys', 'chords', 'piano-grand', [36, 96], { fx: { bright: 0.85, energy: 0.65 }, kw: ['bright piano', 'pop piano'], program: 1, desc: 'The Steinway, brighter and punchier for pop' }),
+  deep('ep_1', 'Rhodes electric piano', 'keys', 'chords', 'rhodes', [36, 90], { kw: ['rhodes', 'electric piano', 'ep', 'neo soul'], program: 4, desc: '1977 Rhodes Mark I, 5 touch levels: soft is mellow, hard barks' }),
   sf('ep_2', 'Electric piano (FM style)', 'keys', 'chords', 'electric_piano_2', [36, 90], { release: 0.8, kw: ['dx', 'fm piano'], program: 5 }),
   sf('clav', 'Clavinet', 'keys', 'chords', 'clavinet', [40, 84], { release: 0.2, kw: ['clav', 'funk'], program: 7 }),
   sf('organ_drawbar', 'Drawbar organ', 'keys', 'chords', 'drawbar_organ', [36, 90], { release: 0.2, kw: ['organ', 'b3', 'hammond'], program: 16 }),
@@ -76,14 +81,14 @@ export const INSTRUMENTS = [
   sf('accordion', 'Accordion', 'keys', 'melody', 'accordion', [48, 84], { release: 0.2, kw: ['accordion', 'polka'], program: 21 }),
 
   // Guitar
-  sf('guitar_nylon', 'Nylon acoustic', 'guitar', 'chords', 'acoustic_guitar_nylon', [40, 84], { release: 0.6, kw: ['nylon', 'classical', 'spanish'], program: 24 }),
-  sf('guitar_steel', 'Steel acoustic', 'guitar', 'chords', 'acoustic_guitar_steel', [40, 84], { release: 0.6, kw: ['acoustic', 'folk', 'strum'], program: 25 }),
-  sf('guitar_jazz', 'Jazz guitar', 'guitar', 'melody', 'electric_guitar_jazz', [40, 84], { release: 0.4, kw: ['jazz guitar', 'hollow'], program: 26 }),
-  sf('guitar_clean', 'Clean electric', 'guitar', 'chords', 'electric_guitar_clean', [40, 86], { release: 0.4, fx: { chorus: 0.3 }, kw: ['clean', 'funk guitar', 'highlife'], program: 27 }),
-  sf('guitar_muted', 'Muted electric', 'guitar', 'melody', 'electric_guitar_muted', [40, 80], { release: 0.1, kw: ['muted', 'palm mute'], program: 28 }),
-  sf('guitar_overdrive', 'Overdrive electric', 'guitar', 'melody', 'overdriven_guitar', [40, 86], { release: 0.4, fx: { grit: 0.3 }, kw: ['overdrive', 'crunch', 'blues'], program: 29 }),
-  sf('guitar_distortion', 'Distortion electric', 'guitar', 'melody', 'distortion_guitar', [40, 86], { release: 0.4, fx: { grit: 0.4 }, kw: ['distortion', 'metal', 'heavy'], program: 30 }),
-  sf('guitar_fuzz', 'Fuzz + wah lead', 'guitar', 'melody', 'overdriven_guitar', [45, 88], { release: 0.5, fx: { grit: 0.85, wah: 0.6, space: 0.35 }, kw: ['fuzz', 'wah', 'psychedelic', '60s', 'blues rock'], program: 29, desc: 'Screaming 60s-style fuzz lead with wah' }),
+  deep('guitar_nylon', 'Soft acoustic', 'guitar', 'chords', 'guitar-acoustic', [40, 84], { fx: { bright: 0.42, space: 0.35 }, kw: ['nylon', 'classical', 'spanish', 'soft'], program: 24, desc: 'The archtop played warm and mellow' }),
+  deep('guitar_steel', 'Acoustic guitar', 'guitar', 'chords', 'guitar-acoustic', [40, 84], { kw: ['acoustic', 'folk', 'strum'], program: 25, desc: 'Archtop acoustic, miked: 4 touch levels, 4 takes per note' }),
+  deep('guitar_jazz', 'Jazz guitar', 'guitar', 'melody', 'guitar-electric', [40, 84], { fx: { bright: 0.4, space: 0.3 }, kw: ['jazz guitar', 'hollow', 'flatwound'], program: 26, desc: 'Flatwound strings, warm neck tone' }),
+  deep('guitar_clean', 'Clean electric', 'guitar', 'chords', 'guitar-electric', [40, 86], { fx: { chorus: 0.25, grit: 0.08 }, kw: ['clean', 'funk guitar', 'highlife'], program: 27, desc: 'Real electric guitar through a clean amp' }),
+  deep('guitar_muted', 'Palm-muted electric', 'guitar', 'melody', 'guitar-electric', [40, 80], { fx: { grit: 0.35, bright: 0.45 }, kw: ['muted', 'palm mute', 'chug'], program: 28, desc: 'Real guitar, palm muted: short and chunky', mute: true }),
+  deep('guitar_overdrive', 'Overdrive electric', 'guitar', 'melody', 'guitar-electric', [40, 86], { fx: { grit: 0.4 }, kw: ['overdrive', 'crunch', 'blues'], program: 29, desc: 'Crunchy amp that cleans up when you play softly' }),
+  deep('guitar_distortion', 'Distortion electric', 'guitar', 'melody', 'guitar-electric', [40, 86], { fx: { grit: 0.7 }, kw: ['distortion', 'metal', 'heavy'], program: 30, desc: 'High-gain amp, tight lows' }),
+  deep('guitar_fuzz', 'Fuzz + wah lead', 'guitar', 'melody', 'guitar-electric', [45, 88], { fx: { grit: 0.85, wah: 0.6, space: 0.35 }, kw: ['fuzz', 'wah', 'psychedelic', '60s', 'blues rock'], program: 29, desc: 'Screaming 60s-style fuzz lead with wah' }),
   sf('guitar_harmonics', 'Guitar harmonics', 'guitar', 'melody', 'guitar_harmonics', [52, 90], { release: 0.8, kw: ['harmonics', 'chime'], program: 31 }),
 
   // Strings

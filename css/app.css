@@ -97,6 +97,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .audition:hover { border-color: var(--cyan); }
 .badge { font-size: 10px; border-radius: 10px; padding: 1px 6px; border: 1px solid var(--line2); color: var(--muted); flex: none; }
 .badge.real { border-color: #2f5f4a; color: var(--green); }
+.badge.studio { border-color: #6b5a2a; color: #f5c96a; background: rgba(245, 201, 106, 0.08); }
 
 /* Step 2 */
 .search, textarea { width: 100%; background: var(--bg2); border: 1px solid var(--line2); border-radius: 10px; padding: 8px 10px; color: var(--text); resize: vertical; }

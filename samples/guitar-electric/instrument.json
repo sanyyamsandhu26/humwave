@@ -1,0 +1,2 @@
+{ "title": "Epiphone electric guitar (Emilyguitar by Karoryfer Samples)", "license": "CC0 1.0", "source": "https://github.com/sfzinstruments/karoryfer.emilyguitar",
+  "expressive": true, "gain": 0.85, "velCurve": 0.9, "release": 0.1, "releaseGain": 1, "vibratoCents": 30, "polyphony": 12 }

@@ -8,6 +8,7 @@ import { DEFAULT_SOUND } from './audio/fxchain.js';
 import { player } from './audio/player.js';
 import { midiOut } from './audio/midiout.js';
 import { isSoundfontLoaded, loadSoundfont } from './audio/soundfont.js';
+import { isSampleSetLoaded, loadSampleSet } from './audio/sampler.js';
 import { MicRecorder, decodeFile } from './capture/recorder.js';
 import { detectMelody } from './capture/pitch.js';
 import { detectBeats } from './capture/beats.js';
@@ -189,6 +190,7 @@ function renderCategories() {
 
 function badgeFor(i) {
   const t = i.src.type;
+  if (t === 'deep') return el('span', { class: 'badge real studio', text: 'studio recorded', title: 'Deep multisampled recording: several touch levels and takes per note, string and key noises (loaded when you pick it)' });
   if (t === 'sf') return el('span', { class: 'badge real', text: 'real samples', title: 'Recorded instrument samples (loaded when you pick it)' });
   return el('span', { class: 'badge', text: t === 'kit' ? 'kit' : t === 'sfx' ? 'fx' : 'synth' });
 }
@@ -222,11 +224,17 @@ function selectInstrument(id) {
 
 async function preload(i) {
   const note = $('loadNote');
-  if (i.src.type !== 'sf' || isSoundfontLoaded(i.src)) { note.textContent = ''; return; }
+  const deep = i.src.type === 'deep';
+  if (deep ? isSampleSetLoaded(i.src.dir) : (i.src.type !== 'sf' || isSoundfontLoaded(i.src))) { note.textContent = ''; return; }
   note.replaceChildren(el('span', { class: 'spinner' }), ` Loading ${i.name} samples…`);
   try {
     await window.Tone.start().catch(() => {});
-    await loadSoundfont(i.src, i.range);
+    if (deep) {
+      const label = note.lastChild;
+      const data = await loadSampleSet(i.src.dir, (p) => { if (state.instrumentId === i.id) label.textContent = ` Loading ${i.name}: ${Math.round(p * 100)}%`; });
+      if (state.instrumentId === i.id) note.textContent = `${i.name} ready (adding extra detail in the background)`;
+      await data.complete;
+    } else await loadSoundfont(i.src, i.range);
     if (state.instrumentId === i.id) note.textContent = `${i.name} ready`;
     setTimeout(() => { if (note.textContent.endsWith('ready')) note.textContent = ''; }, 2500);
   } catch (e) {
@@ -409,7 +417,7 @@ function analyse(samples, sr, { bars = null, aligned, fromTake = false }) {
         kind = 'melody';
         const mel = detectMelody(samples, sr);
         rt.debug = { kind: 'melody', sr, len: samples.length, notes: mel };
-        notes = mel.map((n) => ({ t: n.start * bps, d: (n.end - n.start) * bps, m: n.midi, v: n.vel }));
+        notes = mel.map((n) => ({ t: n.start * bps, d: (n.end - n.start) * bps, m: n.midi, v: n.vel, bend: n.scoop || undefined, vib: n.vib || undefined }));
       }
       if (!aligned && notes.length) {
         const off = Math.floor(notes[0].t * 4) / 4;
@@ -751,6 +759,7 @@ async function buildFromPrompt(text, { again = false } = {}) {
       ids.push(stem.id);
       const i = instrumentById(stem.instrumentId);
       if (i.src.type === 'sf') loadSoundfont(i.src, i.range).catch(() => {});
+      if (i.src.type === 'deep') loadSampleSet(i.src.dir).catch(() => {});
     });
     rt.lastBuild = { text, ids, before };
     $('promptUnderstood').textContent = `Built ${ids.length} stem${ids.length > 1 ? 's' : ''}: ${describeSpec(res.spec, res.style, state.project)}`;

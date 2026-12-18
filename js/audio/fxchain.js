@@ -6,17 +6,28 @@
 export const DEFAULT_SOUND = { grit: 0, wah: 0, chorus: 0, phaser: 0, lofi: 0, bright: 0.6, energy: 0.5, delay: 0, space: 0.3, humanize: 0.3, volume: 0.8 };
 
 export class FxChain {
-  constructor(settings = {}) {
+  // opts.amp: this is a real guitar recorded straight in, so it goes through a guitar amp and speaker cabinet
+  // (always, even clean, like a real rig); everything else skips the cabinet.
+  constructor(settings = {}, opts = {}) {
     const T = window.Tone;
+    this.amp = !!opts.amp;
     this.s = { ...DEFAULT_SOUND, ...settings };
     this.input = new T.Gain(1);
     this.wah = new T.AutoWah({ baseFrequency: 250, octaves: 3.5, sensitivity: -30, Q: 2.5, wet: 0 });
+    // Amp pre-stage: tighten the lows and push the mids before the drive, like an overdrive pedal into an amp.
+    this.preTight = new T.Filter({ type: "highpass", frequency: 20, Q: 0.6 });
+    this.preMid = new T.Filter({ type: "peaking", frequency: 720, Q: 0.9, gain: 0 });
     this.drive = new T.Distortion({ distortion: 0.4, oversample: '2x', wet: 0 });
     // Speaker-cabinet roll-off after the drive: steep (24 dB/octave), like a real guitar speaker, so
     // distortion sounds warm instead of fizzy.
     this.driveTone = new T.Filter({ type: "lowpass", frequency: 20000, Q: 0.6, rolloff: -24 });
     // Amp-cabinet "body": a warm mid bump that grows with grit, so driven guitars sound full, not fizzy.
     this.body = new T.Filter({ type: "peaking", frequency: 480, Q: 0.8, gain: 0 });
+    // Speaker cabinet (amp instruments only): low cut, cabinet thump, boxy dip, speaker presence peak.
+    this.cabLow = new T.Filter({ type: "highpass", frequency: 20, Q: 0.7 });
+    this.cabThump = new T.Filter({ type: "peaking", frequency: 115, Q: 1.2, gain: 0 });
+    this.cabBox = new T.Filter({ type: "peaking", frequency: 420, Q: 1, gain: 0 });
+    this.cabPresence = new T.Filter({ type: "peaking", frequency: 2300, Q: 1, gain: 0 });
     // Level match: distortion makes things much louder; turn it back down so Grit changes tone, not volume.
     this.driveTrim = new T.Gain(1);
     this.chorus = new T.Chorus({ frequency: 1.5, delayTime: 3.5, depth: 0.7, wet: 0 }).start();
@@ -29,7 +40,7 @@ export class FxChain {
     this.verb = new T.Reverb({ decay: 2.5, preDelay: 0.02, wet: 0.15 });
     this.out = new T.Volume(0);
     this.output = this.out;
-    this.input.chain(this.wah, this.drive, this.driveTone, this.body, this.driveTrim, this.chorus, this.phaser, this.wobble, this.lowCut, this.tone, this.comp, this.echo, this.verb, this.out);
+    this.input.chain(this.wah, this.preTight, this.preMid, this.drive, this.driveTone, this.cabLow, this.cabThump, this.cabBox, this.cabPresence, this.body, this.driveTrim, this.chorus, this.phaser, this.wobble, this.lowCut, this.tone, this.comp, this.echo, this.verb, this.out);
     this.ready = this.verb.ready || Promise.resolve();
     this._decay = 2.5;
     this.apply(this.s, true);
@@ -42,8 +53,19 @@ export class FxChain {
     ramp(this.wah.wet, s.wah * 0.9);
     this.drive.distortion = 0.25 + s.grit * 0.75;
     ramp(this.drive.wet, Math.min(1, s.grit * 1.3));
-    ramp(this.driveTone.frequency, s.grit > 0 ? 7000 - s.grit * 3200 : 20000);
-    ramp(this.body.gain, s.grit * 6);
+    if (this.amp) {
+      ramp(this.preTight.frequency, 60 + s.grit * 100);
+      ramp(this.preMid.gain, s.grit * 7);
+      ramp(this.driveTone.frequency, 7200 - s.grit * 2600); // a guitar speaker hardly reproduces anything above ~5-7 kHz
+      ramp(this.cabLow.frequency, 80);
+      ramp(this.cabThump.gain, 3);
+      ramp(this.cabBox.gain, -2.5 - s.grit * 2);
+      ramp(this.cabPresence.gain, 2.5);
+      ramp(this.body.gain, s.grit * 3);
+    } else {
+      ramp(this.driveTone.frequency, s.grit > 0 ? 7000 - s.grit * 3200 : 20000);
+      ramp(this.body.gain, s.grit * 6);
+    }
     ramp(this.driveTrim.gain, Math.pow(10, (-s.grit * 13) / 20));
     ramp(this.chorus.wet, s.chorus * 0.8);
     ramp(this.phaser.wet, s.phaser * 0.8);
@@ -68,7 +90,7 @@ export class FxChain {
 
   dispose() {
     clearTimeout(this._decayTimer);
-    [this.input, this.wah, this.drive, this.driveTone, this.body, this.driveTrim, this.chorus, this.phaser, this.wobble, this.lowCut, this.tone, this.comp, this.echo, this.verb, this.out]
+    [this.input, this.wah, this.preTight, this.preMid, this.drive, this.driveTone, this.cabLow, this.cabThump, this.cabBox, this.cabPresence, this.body, this.driveTrim, this.chorus, this.phaser, this.wobble, this.lowCut, this.tone, this.comp, this.echo, this.verb, this.out]
       .forEach((n) => { try { n.dispose(); } catch (e) { /* already gone */ } });
   }
 }

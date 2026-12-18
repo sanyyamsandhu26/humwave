@@ -39,7 +39,7 @@ export function stemEvents(stem, project, { song = true, loopBeats = null } = {}
         t += (r.next() - 0.5) * human * 0.03;
         const v = Math.max(0.05, Math.min(1, n.v * (1 - human * 0.15 + r.next() * human * 0.3)));
         const d = Math.min(n.d, spanBeats - local);
-        events.push({ t: Math.max(0, t), d: Math.max(0.05, d), m: n.m, v, glide: n.glide, drum: isDrum });
+        events.push({ t: Math.max(0, t), d: Math.max(0.05, d), m: n.m, v, glide: n.glide, bend: n.bend, slide: n.slide, vib: n.vib, drum: isDrum });
       });
     }
   };

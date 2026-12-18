@@ -172,10 +172,13 @@ export function bluesLead(project, inst, r, bars, density = 0.6, majorThird = fa
         if (time >= 4) return;
         const m = bluesNote(anchor, step + lift);
         const v = 0.7 + r.next() * 0.25;
-        if (flag === 'b') {
+        if (flag === 'b' && inst.deep) {
+          // Real recorded guitar: one note that bends up into pitch, like a player pushing the string.
+          out.push({ t: at + time, d, m, v, bend: r.chance(0.6) ? -2 : -1, vib: d >= 0.75 });
+        } else if (flag === 'b') {
           out.push({ t: at + time, d: 0.12, m: m - (r.chance(0.6) ? 2 : 1), v: v * 0.8 });
           out.push({ t: at + time + 0.12, d: Math.max(0.12, d - 0.12), m, v });
-        } else out.push({ t: at + time, d, m, v });
+        } else out.push({ t: at + time, d, m, v, vib: flag === 'v' && inst.deep ? true : undefined });
         if (flag === 'd') out.push({ t: at + time, d, m: m + (r.chance(0.5) ? 3 : 4), v: v * 0.8 });
         if (majorThird && step === 1 && r.chance(0.5)) out.push({ t: at + time + d * 0.5, d: d * 0.5, m: anchor + 4, v: v * 0.85 });
         end = Math.max(end, time + d);

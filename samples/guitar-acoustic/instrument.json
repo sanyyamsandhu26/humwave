@@ -1,0 +1,2 @@
+{ "title": "Archtop acoustic guitar, microphone (Shinyguitar by Karoryfer Samples)", "license": "CC0 1.0", "source": "https://github.com/sfzinstruments/karoryfer.shinyguitar",
+  "expressive": true, "gain": 0.7, "velCurve": 0.9, "release": 0.25, "releaseGain": 0.6, "vibratoCents": 20, "polyphony": 12 }

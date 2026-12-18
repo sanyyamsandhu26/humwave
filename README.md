@@ -33,7 +33,11 @@ loaded from the web the first time you use them.
    and a riser, arranged into Intro, Verse, Hook and Outro. Every result is ordinary stems you
    can change. **Try another version** re-rolls it and **Undo** takes it back out.
 1. **Sound**: pick a category (Drums, Bass, Guitar…) and an instrument. Press ▶ to hear it.
-   Instruments marked *real samples* are recordings of real instruments.
+   Instruments marked *real samples* are recordings of real instruments. The guitars, grand piano
+   and Rhodes are marked *studio recorded*: deep recordings with several touch levels and takes per
+   note, string and key noises, real bends, slides and vibrato, and a guitar amp and speaker cabinet.
+   Hum softly and they play softly (and darker); scoop up into a note or wobble on it and the guitar
+   bends or adds vibrato. See CREDITS.md for where each recording comes from.
 2. **Style**: pick a genre (55 styles from trap to bossa nova). Type how you want it to sound,
    for example "heavy fuzz, wah, loud tube amp", or use the Grit, Space, Energy and Tone sliders.
 3. **Hum**: press Record. You get a 4-click count-in, then hum, whistle, sing or beatbox for the

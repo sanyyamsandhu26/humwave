@@ -4,13 +4,14 @@ import { createSynth } from './synths.js';
 import { createKit } from './drums.js';
 import { createSfx } from './sfx.js';
 import { loadSoundfont } from './soundfont.js';
+import { loadSampleSet, DeepSampler } from './sampler.js';
 
 const hz = (m) => window.Tone.Frequency(m, 'midi').toFrequency();
 
 export class Voice {
   constructor(inst, settings, destination) {
     this.inst = inst;
-    this.fx = new FxChain(settings);
+    this.fx = new FxChain(settings, { amp: inst.cat === 'guitar' && inst.src.type === 'deep' && inst.src.dir === 'guitar-electric' });
     this.fx.output.connect(destination);
     this.src = null;
     this.ready = this._init();
@@ -18,7 +19,15 @@ export class Voice {
 
   async _init() {
     const src = this.inst.src;
-    if (src.type === 'sf') {
+    this.complete = Promise.resolve();
+    if (src.type === 'deep') {
+      // Real multisampled instrument (loudness layers, round robins, release noises).
+      const data = await loadSampleSet(src.dir);
+      if (this.disposed) return;
+      const s = new DeepSampler(data, this.fx.input, { mute: this.inst.mute });
+      this.complete = data.complete;
+      this.src = s;
+    } else if (src.type === 'sf') {
       const buffers = await loadSoundfont(src, this.inst.range);
       if (this.disposed) return;
       const T = window.Tone;

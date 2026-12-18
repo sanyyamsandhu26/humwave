@@ -1,0 +1,2 @@
+{ "title": "Steinway grand piano (Splendid Grand Piano, Akai samples mapped by kinwie)", "license": "Public domain", "source": "https://github.com/sfzinstruments/SplendidGrandPiano",
+  "gain": 0.55, "velCurve": 1.7, "release": 0.45, "polyphony": 48 }
