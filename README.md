@@ -7,6 +7,13 @@ can export to FL Studio.
 
 ## Start it
 
+**Online (any computer or phone):** open https://sanyyamsandhu26.github.io/humwave/ in Chrome or Edge.
+To install it like an app, use the install icon in the address bar (or the browser menu →
+*Install Humwave*). Every push to the `main` branch updates the site within a minute or two.
+Your songs and recordings stay in the browser you use; use File → Save project file to move one.
+
+**On this PC without internet for the app files:**
+
 1. Double-click **start.bat**. A small window opens (that's the local server) and your browser
    opens at http://localhost:5173.
 2. Use **Chrome or Edge** for the best results (microphone and live MIDI to FL Studio).
