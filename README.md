@@ -47,6 +47,13 @@ loaded from the web the first time you use them.
 
 Press **Space** to play or stop the song.
 
+**Nothing gets lost.** Everything saves in your browser as you work. **↶ ↷** (or Ctrl+Z and Ctrl+Shift+Z)
+undo and redo any change to the song. **🕘 Versions** keeps snapshots of your song: every few
+minutes, before a new project or an opened file replaces it, when you leave the page, and whenever
+you press **Save a version now**. It also keeps every hum and beatbox you record, so you can play,
+re-use or download the original idea later. Versions live in this browser only; use File → Save
+project file to move a song to another computer.
+
 To check the hum detector after changing it, open the app, then in the browser console run
 `(await import('/tools/humtest.js')).run({ now: (await import('/js/capture/pitch.js')).detectMelody })`.
 ## FL Studio

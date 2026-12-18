@@ -43,6 +43,12 @@
           <button data-act="midi">Export MIDI (all stems)</button>
         </div>
       </div>
+      <div class="hist-btns">
+        <button id="undoBtn" class="btn hist" aria-label="Undo" disabled>↶</button>
+        <button id="redoBtn" class="btn hist" aria-label="Redo" disabled>↷</button>
+        <button id="versionsBtn" class="btn" title="Saved versions of your song, and every take you recorded">🕘 Versions</button>
+        <span id="savedState" class="saved-state" title="Everything is saved in this browser as you work">Saved</span>
+      </div>
       <button id="flBtn" class="btn btn-fl" title="Send to FL Studio"><span id="flDot" class="dot"></span> FL Studio</button>
       <input id="openFile" type="file" accept=".json,.humwave" hidden />
     </div>
@@ -171,6 +177,21 @@
   </main>
 
   <!-- FL Studio dialog -->
+  <div id="versionsDialog" class="dialog-back" hidden>
+    <div class="dialog versions" role="dialog" aria-labelledby="versionsTitle">
+      <h2 id="versionsTitle">🕘 Versions</h2>
+      <p class="small">Humwave saves as you work. It also keeps a version every few minutes, before anything replaces your song, and when you leave. Restoring a version can be undone with Ctrl+Z.</p>
+      <div class="ver-save">
+        <input id="versionName" class="search" placeholder="Name this version (optional), e.g. Hook idea with fuzz" />
+        <button id="versionSave" class="btn primary">★ Save a version now</button>
+      </div>
+      <h3>Song versions</h3>
+      <div id="versionList" class="ver-list"></div>
+      <h3>Your recordings</h3>
+      <div id="takeList" class="ver-list"></div>
+      <div class="dialog-actions"><button id="versionsClose" class="btn">Close</button></div>
+    </div>
+  </div>
   <div id="flDialog" class="dialog-back" hidden>
     <div class="dialog" role="dialog" aria-labelledby="flTitle">
       <h2 id="flTitle">Send to FL Studio</h2>

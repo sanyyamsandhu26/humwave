@@ -3,6 +3,7 @@ import { CATEGORIES, instrumentById, instrumentsInCategory, parseSoundWords } fr
 import { GENRES, GENRE_GROUPS, genreById } from './data/genres.js';
 import { NOTE_NAMES, SCALES, SCALE_LABELS, detectKey, isMinorish, midiToName, snapToScale, mod } from './theory.js';
 import { celebrate } from './fx.js';
+import { History, saveVersion, maybeAutoVersion, initVersions, listVersions, getVersion, deleteVersion, saveTake, listTakes, takeSamples, timeAgo } from './history.js';
 import { DEFAULT_SOUND } from './audio/fxchain.js';
 import { player } from './audio/player.js';
 import { midiOut } from './audio/midiout.js';
@@ -59,10 +60,95 @@ const rt = { source: null, sourceKind: null, sourceSamples: null, sourceSr: 4410
 let saveTimer;
 function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* storage full */ }
-  }, 300);
+  saveTimer = setTimeout(flushSave, 300);
 }
+// Writes the working copy, records an undo step if the song changed, and makes timed autosave versions.
+function flushSave() {
+  clearTimeout(saveTimer);
+  try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* storage full: versions in IndexedDB still work */ }
+  if (undoHist.commit()) maybeAutoVersion(songNow(), undoHist.lastLabel);
+  renderHistoryUi();
+}
+
+// ---------------- Undo, redo, versions ----------------
+function songNow() { return JSON.parse(JSON.stringify({ project: state.project, stems: state.stems })); }
+function applySong(song) {
+  state.project = { ...defaultState().project, ...song.project };
+  state.stems = song.stems;
+  rt.openStem = null;
+  try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* ignore */ }
+  renderAll();
+  if (!state.stems.length) player.stop(); else restartIfPlaying();
+}
+const undoHist = new History(() => ({ project: state.project, stems: state.stems }), applySong);
+undoHist.onchange = () => renderHistoryUi(false);
+function doUndo() {
+  const label = undoHist.undo();
+  toast(label ? `Undid: ${label}` : 'Nothing to undo.');
+}
+function doRedo() {
+  const label = undoHist.redo();
+  toast(label ? `Redid: ${label}` : 'Nothing to redo.');
+}
+function renderHistoryUi(flash = true) {
+  const u = $('undoBtn'), r = $('redoBtn');
+  if (!u) return;
+  u.disabled = !undoHist.canUndo;
+  r.disabled = !undoHist.canRedo;
+  u.dataset.tip = undoHist.canUndo ? `Undo: ${undoHist.lastLabel} (Ctrl+Z)` : 'Nothing to undo';
+  r.dataset.tip = undoHist.canRedo ? `Redo: ${undoHist.redoStack[undoHist.redoStack.length - 1].label} (Ctrl+Shift+Z)` : 'Nothing to redo';
+  const s = $("savedState");
+  if (!flash || !s) return;
+  s.classList.remove('flash'); void s.offsetWidth; s.classList.add('flash');
+}
+// Keep a version before anything replaces the whole song.
+function versionBefore(label) {
+  flushSave();
+  if (state.stems.length) return saveVersion(songNow(), label).catch(() => null);
+  return Promise.resolve(null);
+}
+
+async function renderVersions() {
+  const list = $('versionList');
+  const takesList = $('takeList');
+  let versions = [], takes = [];
+  try { versions = await listVersions(); takes = await listTakes(); } catch (e) {
+    list.replaceChildren(el('p', { class: 'muted', text: 'This browser can\'t store versions (private window?). Use File → Save project file instead.' }));
+    return;
+  }
+  list.replaceChildren(...(versions.length ? versions.map((v) => el('div', { class: 'ver' + (v.starred ? ' named' : '') },
+    el('div', { class: 'ver-main' },
+      el('span', { class: 'ver-label', text: v.starred ? `★ ${v.label}` : v.label }),
+      el('span', { class: 'ver-meta', text: `${timeAgo(v.time)} · ${v.name} · ${v.stems} stem${v.stems === 1 ? '' : 's'}` })),
+    el('button', { class: 'btn small', title: 'Go back to this version (you can undo it)', onclick: () => restoreVersion(v.id) }, 'Restore'),
+    el('button', { class: 'tog', title: 'Delete this version', onclick: async () => { await deleteVersion(v.id); renderVersions(); } }, '✕'),
+  )) : [el('p', { class: 'muted', text: 'No versions yet. They appear here as you work: every few minutes, before big changes, and when you press Save a version now.' })]));
+  takesList.replaceChildren(...(takes.length ? takes.map((t) => el('div', { class: 'ver' },
+    el('div', { class: 'ver-main' },
+      el('span', { class: 'ver-label', text: `${t.kind === 'beats' ? '🥁 Beatbox' : '🎤 Hum'} · ${(t.length / t.sr).toFixed(1)} s` }),
+      el('span', { class: 'ver-meta', text: `${timeAgo(t.time)}${t.note ? ' · ' + t.note : ''}` })),
+    el('button', { class: 'tog', title: 'Listen', onclick: () => playTake(t) }, '▶'),
+    el('button', { class: 'tog', title: 'Use this take again (detects the notes and runs the wand)', onclick: () => { $('versionsDialog').hidden = true; analyse(takeSamples(t), t.sr, { aligned: false, fromTake: true }); } }, '↺'),
+    el('button', { class: 'tog', title: 'Download as WAV', onclick: () => downloadBytes(encodeWav(monoBuf(takeSamples(t), t.sr)), `humwave-take-${new Date(t.time).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.wav`, 'audio/wav') }, '⬇'),
+  )) : [el('p', { class: 'muted', text: 'Every hum and beatbox you record is kept here automatically.' })]));
+}
+async function restoreVersion(id) {
+  const v = await getVersion(id);
+  if (!v) return;
+  await versionBefore('Before restoring a version');
+  applySong(JSON.parse(JSON.stringify(v.song)));
+  flushSave();
+  $('versionsDialog').hidden = true;
+  toast(`Restored "${v.label}" from ${timeAgo(v.time)}. Ctrl+Z takes you back.`);
+}
+let takeAudio = null;
+function playTake(t) {
+  if (takeAudio) { takeAudio.pause(); URL.revokeObjectURL(takeAudio.src); }
+  const blob = new Blob([encodeWav(monoBuf(takeSamples(t), t.sr))], { type: 'audio/wav' });
+  takeAudio = new Audio(URL.createObjectURL(blob));
+  takeAudio.play();
+}
+const monoBuf = (samples, sr) => ({ numberOfChannels: 1, length: samples.length, sampleRate: sr, getChannelData: () => samples });
 
 function toast(msg, err = false, ms = 3800) {
   const t = $('toast');
@@ -302,13 +388,14 @@ function finishFree() {
   analyse(samples, mic.sr, { aligned: false });
 }
 
-function analyse(samples, sr, { bars = null, aligned }) {
+function analyse(samples, sr, { bars = null, aligned, fromTake = false }) {
   setRecUi('analyzing');
   setTimeout(() => {
     try {
       drawWave($('recWave'), samples);
       rt.sourceSamples = samples;
       rt.sourceSr = sr;
+      if (!fromTake) saveTake(samples, sr, { kind: inst().role === "drums" ? "beats" : "melody", note: `${inst().name}, ${state.project.bpm} BPM` }).catch(() => {});
       const bps = state.project.bpm / 60;
       const role = inst().role;
       let notes;
@@ -644,6 +731,8 @@ async function buildFromPrompt(text, { again = false } = {}) {
     $('promptResult').hidden = false;
     save(); renderAll();
     toast('Done. Press Play song (or Space) to hear it.');
+    flushSave();
+    saveVersion(songNow(), `Built from prompt: ${text.slice(0, 60)}`, { auto: true }).catch(() => {});
     setTimeout(() => celebrate($('songBuild')), 50);
     $('panel4').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
@@ -763,6 +852,7 @@ async function openProjectFile(file) {
   try {
     const data = JSON.parse(await file.text());
     if (!data.project || !Array.isArray(data.stems)) throw new Error('not a Humwave project');
+    await versionBefore("Before opening a project file");
     await player.stop();
     state.project = { ...defaultState().project, ...data.project };
     state.stems = data.stems;
@@ -773,7 +863,7 @@ async function openProjectFile(file) {
 }
 
 async function newProject() {
-  if (state.stems.length && !confirm('Start a new project? Your current stems will be cleared (save the project file first if you want to keep it).')) return;
+  await versionBefore("Before starting a new project");
   await player.stop();
   const keep = { category: state.category, instrumentId: state.instrumentId, genreId: state.genreId, viz: state.viz };
   Object.assign(state, defaultState(), keep);
@@ -782,6 +872,7 @@ async function newProject() {
   clearRecording();
   rt.options = [];
   save(); renderAll();
+  toast("New project. Your previous song is in Versions, and Ctrl+Z brings it back.");
 }
 
 // ---------------- FL Studio dialog ----------------
@@ -1070,6 +1161,27 @@ function wire() {
     renderMidiOutputs();
   };
   $('midiMute').onchange = (e) => { midiOut.muteApp = e.target.checked; };
+  // Undo, redo, versions
+  $("undoBtn").onclick = doUndo;
+  $("redoBtn").onclick = doRedo;
+  $("versionsBtn").onclick = () => { $("versionsDialog").hidden = false; renderVersions(); };
+  $("versionsClose").onclick = () => { $("versionsDialog").hidden = true; if (takeAudio) takeAudio.pause(); };
+  $("versionsDialog").onclick = (e) => { if (e.target.id === "versionsDialog") $("versionsClose").click(); };
+  $("versionSave").onclick = async () => {
+    const name = $("versionName").value.trim() || state.project.name;
+    flushSave();
+    try { await saveVersion(songNow(), name, { starred: true }); $("versionName").value = ""; renderVersions(); toast(`Saved version "${name}".`); } catch (e) { toast("Could not save a version in this browser.", true); }
+  };
+  document.addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+    const k = e.key.toLowerCase();
+    if (k === "z" && !e.shiftKey) { e.preventDefault(); doUndo(); }
+    else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); doRedo(); }
+  });
+  // When the tab is hidden or closed, write everything and keep a version.
+  const saveOnLeave = () => { flushSave(); if (state.stems.length) saveVersion(songNow(), "Autosave when leaving", { auto: true }).catch(() => {}); };
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveOnLeave(); });
+  window.addEventListener("pagehide", saveOnLeave);
   // Space bar plays/stops the song.
   document.addEventListener('keydown', (e) => {
     if (e.code !== 'Space' || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(document.activeElement.tagName)) return;
@@ -1082,6 +1194,8 @@ function wire() {
 
 wire();
 renderAll();
+initVersions();
+renderHistoryUi();
 preload(inst());
 requestAnimationFrame(vizLoop);
 
