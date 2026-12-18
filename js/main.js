@@ -177,7 +177,7 @@ function currentSound() {
 function renderCategories() {
   const box = $('categories');
   box.replaceChildren(...CATEGORIES.map((c) => el('button', {
-    class: 'cat' + (c.id === state.category ? ' active' : ''), title: c.hint,
+    class: 'cat' + (c.id === state.category ? ' active' : ''), title: c.hint, 'data-cat': c.id,
     onclick: () => {
       state.category = c.id;
       const list = instrumentsInCategory(c.id);

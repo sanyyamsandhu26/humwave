@@ -187,3 +187,53 @@ export function celebrate(node) {
 document.addEventListener('animationend', (e) => {
   if (e.target.classList && (e.target.classList.contains('fx-drop') || e.target.classList.contains('fx-ring'))) e.target.remove();
 });
+
+// ---------- Living interface: the whole page breathes with the music ----------
+// Reads the master bus analysers while something plays and sets CSS variables the styles react to:
+//   --lvl   overall loudness (0..1)        --bass  low end (kick/808) punch (0..1)
+//   --b0..--b6  seven equaliser bands for the header meter
+// and --px/--py: where the pointer is (for the parallax background). Idle costs nothing.
+const root = document.documentElement;
+const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let lvl = 0, bass = 0;
+const bands = new Array(7).fill(0);
+function liveFrame() {
+  const p = window.humwave && window.humwave.player;
+  const playing = p && p.mode && p.mode !== 'stopped' && p._master;
+  let L = 0, B = 0;
+  if (playing) {
+    try {
+      const wave = p._master.wave.getValue();
+      let s = 0;
+      for (let i = 0; i < wave.length; i++) s += wave[i] * wave[i];
+      L = Math.min(1, Math.sqrt(s / wave.length) * 1.8);
+      const fft = p._master.fft.getValue(); // dB values, 128 bins
+      const norm = (db) => Math.max(0, Math.min(1, (db + 90) / 70));
+      B = norm((fft[1] + fft[2] + fft[3]) / 3);
+      const edges = [1, 3, 6, 11, 20, 36, 64, 127];
+      for (let k = 0; k < 7; k++) {
+        let m = -140;
+        for (let i = edges[k]; i < edges[k + 1]; i++) m = Math.max(m, fft[i]);
+        bands[k] += (norm(m) - bands[k]) * 0.45;
+      }
+    } catch (e) { /* analysers not ready */ }
+  } else bands.forEach((v, k) => { bands[k] = v * 0.85; });
+  lvl += (L - lvl) * (L > lvl ? 0.5 : 0.12);
+  bass += (B - bass) * (B > bass ? 0.6 : 0.15);
+  root.style.setProperty('--lvl', lvl.toFixed(3));
+  root.style.setProperty('--bass', bass.toFixed(3));
+  bands.forEach((v, k) => root.style.setProperty(`--b${k}`, v.toFixed(3)));
+  root.classList.toggle('is-playing', !!playing);
+  requestAnimationFrame(liveFrame);
+}
+if (!reduced) requestAnimationFrame(liveFrame);
+let ptrQueued = false;
+window.addEventListener('pointermove', (e) => {
+  if (ptrQueued || reduced) return;
+  ptrQueued = true;
+  requestAnimationFrame(() => {
+    root.style.setProperty('--px', (e.clientX / innerWidth - 0.5).toFixed(3));
+    root.style.setProperty('--py', (e.clientY / innerHeight - 0.5).toFixed(3));
+    ptrQueued = false;
+  });
+}, { passive: true });

@@ -251,7 +251,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .cat:nth-child(5n+4) { --accent: #ffb35c; } .cat:nth-child(5n+5) { --accent: #4cf0a0; }
 .cat { border-radius: 18px; overflow: visible; }
 .cat:hover { transform: translateY(-5px) scale(1.07); border-color: var(--accent); box-shadow: 0 10px 26px -8px color-mix(in srgb, var(--accent) 60%, transparent), 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); color: var(--accent); }
-.cat:hover .glyph { animation: fx-wiggle .6s var(--spring); }
+/* (each category has its own animation: see "Instrument category animations" below) */
 .cat .glyph { display: block; transition: transform .3s var(--spring); }
 .cat.active { --cyan: var(--accent); --cyan-dim: color-mix(in srgb, var(--accent) 16%, #0d1018); color: var(--accent); border-color: var(--accent); background: var(--cyan-dim); box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 35%, transparent); }
 .cat.active .glyph { transform: scale(1.18); filter: drop-shadow(0 0 8px var(--accent)); }
@@ -370,3 +370,197 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.6); box-shad
 .ver-meta { font-size: 11px; color: var(--muted); }
 .btn-play.loading { color: var(--amber); border-color: var(--amber); animation: fx-breathe-amber 1s ease-in-out infinite; }
 @keyframes fx-breathe-amber { 50% { box-shadow: 0 0 18px rgba(255, 179, 92, .55); } }
+
+/* ===================== Instrument category animations =====================
+   Every category moves the way its instrument does. Hover plays the full move once; the selected
+   category keeps a slow idle version of it. ::after is a per-instrument light layer behind the icon. */
+.cat[data-cat="drums"] { --accent: #ff4f8b; } .cat[data-cat="bass"] { --accent: #7c6cff; }
+.cat[data-cat="keys"] { --accent: #5ef2ff; } .cat[data-cat="guitar"] { --accent: #ffb35c; }
+.cat[data-cat="strings"] { --accent: #e3a6ff; } .cat[data-cat="brass"] { --accent: #ffd34d; }
+.cat[data-cat="woodwinds"] { --accent: #4cf0a0; } .cat[data-cat="synths"] { --accent: #00e1ff; }
+.cat[data-cat="vocals"] { --accent: #ff7ad9; } .cat[data-cat="world"] { --accent: #ff8a3d; }
+.cat[data-cat="percussion"] { --accent: #b6ff5c; } .cat[data-cat="sfx"] { --accent: #9d7bff; }
+.cat .glyph { transform-origin: 50% 60%; }
+.cat::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1; opacity: 0; transition: opacity .25s ease; }
+.cat:hover::after, .cat.active::after { opacity: 1; }
+
+/* Drums: the stick hits, the head squashes, and a shock ring flies out on each hit. */
+.cat[data-cat="drums"]:hover .glyph { animation: cat-drum-hit .62s cubic-bezier(.3,.7,.4,1); }
+.cat[data-cat="drums"]:hover::after { animation: cat-drum-ring .62s ease-out; }
+.cat[data-cat="drums"].active .glyph { animation: cat-drum-hit 1.25s cubic-bezier(.3,.7,.4,1) infinite; animation-delay: .4s; }
+@keyframes cat-drum-hit { 0% { transform: translateY(0) scale(1.18); } 12% { transform: translateY(-9px) scale(1.15, 1.25); } 24% { transform: translateY(3px) scale(1.45, .8); } 40% { transform: translateY(-3px) scale(1.1, 1.28); } 55% { transform: translateY(1px) scale(1.3, .92); } 72%, 100% { transform: translateY(0) scale(1.18); } }
+@keyframes cat-drum-ring { 0%, 22% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 80%, transparent), inset 0 0 0 0 transparent; } 100% { box-shadow: 0 0 0 16px transparent, inset 0 0 24px color-mix(in srgb, var(--accent) 25%, transparent); } }
+
+/* Bass: a slow, heavy sub wobble: the icon stretches with the wave and the card thumps. */
+.cat[data-cat="bass"]:hover .glyph { animation: cat-bass-wobble .9s ease-in-out; }
+.cat[data-cat="bass"]:hover { animation: cat-bass-thump .45s ease-out 2; }
+.cat[data-cat="bass"]::after { background: radial-gradient(120% 70% at 50% 120%, color-mix(in srgb, var(--accent) 45%, transparent), transparent 70%); }
+.cat[data-cat="bass"]:hover::after { animation: cat-bass-pump .45s ease-out 2; }
+.cat[data-cat="bass"].active .glyph { animation: cat-bass-wobble 2.4s ease-in-out infinite; }
+@keyframes cat-bass-wobble { 0%, 100% { transform: scale(1.15, 1.15); } 20% { transform: scale(1.5, .85); } 40% { transform: scale(.95, 1.3); } 60% { transform: scale(1.35, .9); } 80% { transform: scale(1.05, 1.2); } }
+@keyframes cat-bass-thump { 0% { translate: 0 0; } 15% { translate: 0 3px; } 40% { translate: 0 -2px; } 100% { translate: 0 0; } }
+@keyframes cat-bass-pump { 0% { transform: scaleY(1.25); opacity: 1; } 100% { transform: scaleY(.7); opacity: .4; } }
+
+/* Keys: the icon presses down like a key, and light runs across a keyboard behind it. */
+.cat[data-cat="keys"]:hover .glyph { animation: cat-key-press .55s var(--spring); }
+.cat[data-cat="keys"]::after { background: repeating-linear-gradient(90deg, transparent 0 9px, color-mix(in srgb, var(--accent) 40%, transparent) 9px 10px), linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 28%, transparent), transparent); background-size: auto, 40% 100%; background-repeat: repeat, no-repeat; background-position: 0 0, -60% 0; }
+.cat[data-cat="keys"]:hover::after { animation: cat-key-run .8s ease-in-out; }
+.cat[data-cat="keys"].active::after { animation: cat-key-run 3s ease-in-out infinite; }
+@keyframes cat-key-press { 0% { transform: translateY(0) scale(1.15); } 25% { transform: translateY(5px) scale(1.12, 1.05); filter: brightness(1.6); } 60% { transform: translateY(-3px) scale(1.25); } 100% { transform: translateY(0) scale(1.18); } }
+@keyframes cat-key-run { from { background-position: 0 0, -60% 0; } to { background-position: 0 0, 160% 0; } }
+
+/* Guitar: a pluck: the icon rings with fast, fading string vibration, and six strings shimmer behind it. */
+.cat[data-cat="guitar"]:hover .glyph { animation: cat-pluck .9s linear; }
+.cat[data-cat="guitar"]::after { background: repeating-linear-gradient(0deg, transparent 0 6px, color-mix(in srgb, var(--accent) 45%, transparent) 6px 7px); mask: linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent); }
+.cat[data-cat="guitar"]:hover::after { animation: cat-strings 0.9s linear; }
+.cat[data-cat="guitar"].active .glyph { animation: cat-pluck 2.6s linear infinite; }
+@keyframes cat-pluck { 0% { transform: rotate(-18deg) scale(1.2); } 6% { transform: rotate(9deg) translateX(1.5px) scale(1.25); } 12% { transform: rotate(-7deg) translateX(-1.5px) scale(1.24); } 18% { transform: rotate(5deg) translateX(1px) scale(1.23); } 24% { transform: rotate(-4deg) scale(1.22); } 30% { transform: rotate(3deg) scale(1.21); } 38% { transform: rotate(-2deg) scale(1.2); } 46% { transform: rotate(1.2deg) scale(1.19); } 56% { transform: rotate(-.6deg); } 70%, 100% { transform: rotate(0) scale(1.18); } }
+@keyframes cat-strings { 0% { transform: scaleY(1); filter: blur(0); } 10% { transform: scaleY(1.06); filter: blur(.8px); } 20% { transform: scaleY(.96); } 30% { transform: scaleY(1.04); filter: blur(.5px); } 50% { transform: scaleY(.98); } 100% { transform: scaleY(1); filter: blur(0); } }
+
+/* Strings: a long bow stroke: the icon leans with the bow while a light streak sweeps across. */
+.cat[data-cat="strings"]:hover .glyph { animation: cat-bow 1.1s ease-in-out; }
+.cat[data-cat="strings"]::after { background: linear-gradient(115deg, transparent 35%, color-mix(in srgb, var(--accent) 55%, transparent) 50%, transparent 65%) no-repeat; background-size: 250% 100%; background-position: 120% 0; }
+.cat[data-cat="strings"]:hover::after { animation: cat-bow-light 1.1s ease-in-out; }
+.cat[data-cat="strings"].active .glyph { animation: cat-bow 3.2s ease-in-out infinite; }
+@keyframes cat-bow { 0%, 100% { transform: rotate(0) translateX(0) scale(1.18); } 45% { transform: rotate(-12deg) translateX(-5px) scale(1.24); } 55% { transform: rotate(-12deg) translateX(-5px) scale(1.24); } 80% { transform: rotate(6deg) translateX(3px) scale(1.2); } }
+@keyframes cat-bow-light { from { background-position: 120% 0; } to { background-position: -20% 0; } }
+
+/* Brass: a bold blast: the icon swells and a golden burst flares out of the bell. */
+.cat[data-cat="brass"]:hover .glyph { animation: cat-blast .7s cubic-bezier(.2,1.6,.4,1); }
+.cat[data-cat="brass"]::after { background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--accent) 60%, transparent), transparent 60%); }
+.cat[data-cat="brass"]:hover::after { animation: cat-flare .7s ease-out; }
+.cat[data-cat="brass"].active .glyph { animation: cat-blast 2.8s cubic-bezier(.2,1.6,.4,1) infinite; }
+@keyframes cat-blast { 0% { transform: scale(1.15); filter: drop-shadow(0 0 0 transparent); } 35% { transform: scale(1.55) translateY(-2px); filter: drop-shadow(0 0 12px var(--accent)); } 100% { transform: scale(1.18); filter: drop-shadow(0 0 4px var(--accent)); } }
+@keyframes cat-flare { 0% { transform: scale(.3); opacity: 1; } 100% { transform: scale(1.6); opacity: 0; } }
+
+/* Woodwinds: breath: the icon floats up on the air and little breath bubbles rise. */
+.cat[data-cat="woodwinds"]:hover .glyph { animation: cat-float 1.3s ease-in-out; }
+.cat[data-cat="woodwinds"]::after { background: radial-gradient(circle, color-mix(in srgb, var(--accent) 70%, transparent) 0 2px, transparent 3px) 20% 100% / 14px 14px, radial-gradient(circle, color-mix(in srgb, var(--accent) 55%, transparent) 0 1.5px, transparent 2.5px) 70% 100% / 18px 18px; }
+.cat[data-cat="woodwinds"]:hover::after, .cat[data-cat="woodwinds"].active::after { animation: cat-breath 1.6s linear infinite; }
+.cat[data-cat="woodwinds"].active .glyph { animation: cat-float 3s ease-in-out infinite; }
+@keyframes cat-float { 0%, 100% { transform: translateY(0) rotate(0) scale(1.18); } 30% { transform: translateY(-7px) rotate(-6deg) scale(1.22); } 65% { transform: translateY(-3px) rotate(5deg) scale(1.2); } }
+@keyframes cat-breath { from { background-position: 20% 100%, 70% 100%; } to { background-position: 26% -60%, 64% -80%; } }
+
+/* Synths: a digital glitch: the icon splits into colour channels and jumps between frames. */
+.cat[data-cat="synths"]:hover .glyph { animation: cat-glitch .6s steps(1); }
+.cat[data-cat="synths"]::after { background: repeating-linear-gradient(0deg, transparent 0 2px, color-mix(in srgb, var(--accent) 22%, transparent) 2px 3px); }
+.cat[data-cat="synths"]:hover::after { animation: cat-scan .6s steps(6); }
+.cat[data-cat="synths"].active .glyph { animation: cat-glitch 3s steps(1) infinite; }
+@keyframes cat-glitch { 0%, 100% { transform: scale(1.18); text-shadow: none; clip-path: none; } 10% { transform: translate(-3px, 1px) scale(1.25); text-shadow: 3px 0 #ff2bd6, -3px 0 #00f0ff; } 20% { transform: translate(3px, -1px) scale(1.2); clip-path: inset(10% 0 45% 0); } 30% { transform: translate(-1px, 0) scale(1.3); text-shadow: -4px 0 #ff2bd6, 4px 0 #00f0ff; clip-path: none; } 45% { transform: translate(2px, 2px) scale(1.18); clip-path: inset(55% 0 5% 0); } 60% { transform: scale(1.22); text-shadow: 2px 0 #ff2bd6, -2px 0 #00f0ff; clip-path: none; } 75% { transform: translate(0, 0) scale(1.18); text-shadow: none; } }
+@keyframes cat-scan { from { background-position: 0 0; } to { background-position: 0 18px; } }
+
+/* Vocals: singing: the icon pulses like a voice and sound waves ripple outward. */
+.cat[data-cat="vocals"]:hover .glyph { animation: cat-sing 1s ease-in-out; }
+.cat[data-cat="vocals"]::after { background: repeating-radial-gradient(circle at 50% 40%, transparent 0 8px, color-mix(in srgb, var(--accent) 45%, transparent) 8px 9.5px, transparent 9.5px 16px); }
+.cat[data-cat="vocals"]:hover::after, .cat[data-cat="vocals"].active::after { animation: cat-waves 1.2s linear infinite; }
+.cat[data-cat="vocals"].active .glyph { animation: cat-sing 2.2s ease-in-out infinite; }
+@keyframes cat-sing { 0%, 100% { transform: scale(1.18); } 15% { transform: scale(1.38); } 30% { transform: scale(1.2); } 45% { transform: scale(1.32); } 70% { transform: scale(1.22) translateY(-2px); } }
+@keyframes cat-waves { from { background-size: 100% 100%; opacity: .9; } to { background-size: 180% 180%; opacity: .3; } }
+
+/* World: a mandala spin: the icon turns a full circle and a coloured ring rotates around the card. */
+.cat[data-cat="world"]:hover .glyph { animation: cat-spin 1s cubic-bezier(.5,0,.2,1.2); }
+.cat[data-cat="world"]::after { inset: -1px; padding: 1.5px; background: conic-gradient(from var(--cat-turn, 0deg), var(--accent), #ff4f8b, #ffd34d, var(--accent)); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.cat[data-cat="world"]:hover::after, .cat[data-cat="world"].active::after { animation: cat-ring-turn 2.5s linear infinite; }
+.cat[data-cat="world"].active .glyph { animation: cat-spin 4s cubic-bezier(.5,0,.2,1.2) infinite; }
+@property --cat-turn { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+@keyframes cat-spin { 0% { transform: rotate(0) scale(1.18); } 70% { transform: rotate(380deg) scale(1.35); } 100% { transform: rotate(360deg) scale(1.18); } }
+@keyframes cat-ring-turn { to { --cat-turn: 360deg; } }
+
+/* Percussion: a shaker: quick vertical rattles with sparkles twinkling around it. */
+.cat[data-cat="percussion"]:hover .glyph { animation: cat-shaker .5s linear 2; }
+.cat[data-cat="percussion"]::after { background: radial-gradient(circle at 18% 30%, var(--accent) 0 1.5px, transparent 2.5px), radial-gradient(circle at 82% 25%, var(--accent) 0 1.5px, transparent 2.5px), radial-gradient(circle at 25% 78%, var(--accent) 0 1px, transparent 2px), radial-gradient(circle at 78% 75%, var(--accent) 0 1.2px, transparent 2.2px); }
+.cat[data-cat="percussion"]:hover::after { animation: cat-twinkle .5s steps(2) infinite; }
+.cat[data-cat="percussion"].active::after { animation: cat-twinkle 1.6s steps(2) infinite; }
+.cat[data-cat="percussion"].active .glyph { animation: cat-shaker-idle 2.6s linear infinite; }
+@keyframes cat-shaker-idle { 0%, 24%, 100% { transform: translateY(0) rotate(-8deg) scale(1.2); } 6% { transform: translateY(-5px) rotate(-8deg) scale(1.2); } 12% { transform: translateY(1px) rotate(8deg) scale(1.22); } 18% { transform: translateY(-4px) rotate(8deg) scale(1.2); } }
+@keyframes cat-shaker { 0%, 100% { transform: translateY(0) rotate(-8deg) scale(1.2); } 25% { transform: translateY(-5px) rotate(-8deg) scale(1.2); } 50% { transform: translateY(1px) rotate(8deg) scale(1.22); } 75% { transform: translateY(-4px) rotate(8deg) scale(1.2); } }
+@keyframes cat-twinkle { 0% { opacity: 1; filter: brightness(1.8); } 50% { opacity: .35; filter: brightness(1); } 100% { opacity: 1; } }
+
+/* SFX: a riser whoosh: the icon shoots off to the right and swoops back in from the left. */
+.cat[data-cat="sfx"]:hover .glyph { animation: cat-whoosh .85s cubic-bezier(.6,0,.3,1); }
+.cat[data-cat="sfx"]::after { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 50%, transparent) 70%, transparent) no-repeat; background-size: 60% 30%; background-position: -80% 50%; }
+.cat[data-cat="sfx"]:hover::after { animation: cat-zip .85s cubic-bezier(.6,0,.3,1); }
+.cat[data-cat="sfx"].active .glyph { animation: cat-whoosh 3.5s cubic-bezier(.6,0,.3,1) infinite; }
+@keyframes cat-whoosh { 0% { transform: translateX(0) scale(1.18); opacity: 1; filter: blur(0); } 38% { transform: translateX(34px) scaleX(1.8) scaleY(.7); opacity: 0; filter: blur(3px); } 39% { transform: translateX(-34px) scaleX(1.8) scaleY(.7); opacity: 0; } 75% { transform: translateX(3px) scale(1.25); opacity: 1; filter: blur(0); } 100% { transform: translateX(0) scale(1.18); } }
+@keyframes cat-zip { from { background-position: -80% 50%; } to { background-position: 220% 50%; } }
+
+/* Idle loops only for the selected category, and none at all for reduced motion. */
+.cat:not(.active):not(:hover) .glyph { animation: none; }
+@media (prefers-reduced-motion: reduce) { .cat .glyph, .cat::after, .cat { animation: none !important; } }
+
+/* ===================== Living interface =====================
+   The page reacts to the music (--lvl, --bass, --b0..--b6 from js/fx.js) and to the pointer (--px, --py). */
+:root { --lvl: 0; --bass: 0; --px: 0; --py: 0; }
+body { background: transparent; } /* the sky layers live behind body; the page colour stays on <html> */
+
+/* Aurora sky: three slow colour clouds that drift, lean toward the pointer and flare with the beat. */
+body::before {
+  content: ''; position: fixed; inset: -20%; z-index: -2; pointer-events: none;
+  background:
+    radial-gradient(38% 32% at 22% 18%, rgba(94, 242, 255, calc(.16 + var(--lvl) * .22)), transparent 70%),
+    radial-gradient(34% 30% at 80% 12%, rgba(185, 140, 255, calc(.18 + var(--lvl) * .2)), transparent 70%),
+    radial-gradient(40% 34% at 60% 85%, rgba(255, 79, 139, calc(.08 + var(--bass) * .3)), transparent 70%);
+  transform: translate(calc(var(--px) * -40px), calc(var(--py) * -30px)) scale(calc(1 + var(--bass) * .04));
+  animation: aurora-drift 26s ease-in-out infinite alternate;
+}
+@keyframes aurora-drift { 0% { background-position: 0 0, 0 0, 0 0; rotate: 0deg; } 50% { rotate: 4deg; } 100% { background-position: 8% 6%, -6% 4%, 4% -8%; rotate: -3deg; } }
+
+/* Neon horizon grid: a perspective floor that scrolls toward you, faster and brighter while music plays. */
+body::after {
+  content: ''; position: fixed; left: -50%; right: -50%; bottom: -10vh; height: 55vh; z-index: -1; pointer-events: none;
+  background:
+    linear-gradient(to top, rgba(94, 242, 255, calc(.10 + var(--bass) * .25)) 1px, transparent 1px) 0 0 / 100% 48px,
+    linear-gradient(to right, rgba(185, 140, 255, calc(.08 + var(--lvl) * .2)) 1px, transparent 1px) 0 0 / 64px 100%;
+  transform: perspective(380px) rotateX(62deg) translateX(calc(var(--px) * -30px));
+  transform-origin: 50% 100%;
+  mask: linear-gradient(to top, #000 10%, transparent 85%);
+  animation: grid-run 4s linear infinite;
+  opacity: .55;
+}
+.is-playing body::after, html.is-playing body::after { animation-duration: 1.6s; opacity: .85; }
+@keyframes grid-run { to { background-position: 0 48px, 0 0; } }
+
+/* Logo: liquid gradient text that shimmers and kicks with the bass. */
+.logo { font-weight: 800; letter-spacing: 5px; color: transparent; text-shadow: none;
+  background: linear-gradient(100deg, #5ef2ff 0%, #b98cff 30%, #ff4f8b 55%, #ffb35c 75%, #5ef2ff 100%) 0 0 / 250% 100%;
+  -webkit-background-clip: text; background-clip: text; animation: logo-flow 8s linear infinite;
+  filter: drop-shadow(0 0 calc(6px + var(--bass) * 16px) rgba(94, 242, 255, calc(.35 + var(--bass) * .5)));
+  transform: scale(calc(1 + var(--bass) * .06)); transform-origin: left center; display: inline-block; }
+.logo b { font-weight: 300; }
+.logo:hover { letter-spacing: 8px; text-shadow: none; animation-duration: 2s; }
+@keyframes logo-flow { to { background-position: -250% 0; } }
+
+/* Header equaliser: seven bars that dance with the music and rest as a gentle wave when quiet. */
+.live-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 18px; width: 34px; }
+.live-eq i { flex: 1; border-radius: 2px; background: linear-gradient(to top, #5ef2ff, #b98cff 60%, #ff4f8b);
+  height: calc(14% + var(--b, 0) * 86%); box-shadow: 0 0 6px rgba(94, 242, 255, .5); transition: height .06s linear; }
+.live-eq i:nth-child(1) { --b: var(--b0); } .live-eq i:nth-child(2) { --b: var(--b1); } .live-eq i:nth-child(3) { --b: var(--b2); }
+.live-eq i:nth-child(4) { --b: var(--b3); } .live-eq i:nth-child(5) { --b: var(--b4); } .live-eq i:nth-child(6) { --b: var(--b5); } .live-eq i:nth-child(7) { --b: var(--b6); }
+html:not(.is-playing) .live-eq i { animation: eq-idle 2.4s ease-in-out infinite; }
+html:not(.is-playing) .live-eq i:nth-child(n) { animation-delay: calc(var(--i, 0) * -.3s); }
+.live-eq i:nth-child(2) { --i: 1; } .live-eq i:nth-child(3) { --i: 2; } .live-eq i:nth-child(4) { --i: 3; } .live-eq i:nth-child(5) { --i: 4; } .live-eq i:nth-child(6) { --i: 5; } .live-eq i:nth-child(7) { --i: 6; }
+@keyframes eq-idle { 0%, 100% { height: 18%; opacity: .55; } 50% { height: 48%; opacity: .9; } }
+
+/* Glass panels with a slow-turning neon edge; the edge glows with the music while it plays. */
+.panel { background: linear-gradient(160deg, rgba(24, 30, 48, .78), rgba(12, 14, 24, .72)); border-color: rgba(120, 130, 170, .16);
+  box-shadow: 0 20px 50px -30px rgba(0, 0, 0, .9), inset 0 1px 0 rgba(255, 255, 255, .05), 0 0 calc(var(--lvl) * 36px) rgba(94, 242, 255, calc(var(--lvl) * .18)); }
+.panel::before { content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; padding: 1px; z-index: 0;
+  background: conic-gradient(from var(--edge-turn, 0deg), transparent 0 70%, rgba(94, 242, 255, .7) 80%, rgba(185, 140, 255, .7) 88%, transparent 96%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  opacity: calc(.25 + var(--lvl) * .75); animation: edge-turn 9s linear infinite; }
+@property --edge-turn { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+@keyframes edge-turn { to { --edge-turn: 360deg; } }
+.panel:nth-child(2n)::before { animation-duration: 12s; animation-direction: reverse; }
+
+/* Section headings: the step number is a glowing orb that pulses gently. */
+.panel h2 { font-weight: 600; letter-spacing: .3px; }
+.num { background: radial-gradient(circle at 35% 30%, rgba(94, 242, 255, .5), rgba(94, 242, 255, .08) 70%); box-shadow: 0 0 12px rgba(94, 242, 255, .45), inset 0 0 6px rgba(94, 242, 255, .4); font-weight: 700; animation: orb 3.2s ease-in-out infinite; }
+@keyframes orb { 50% { box-shadow: 0 0 20px rgba(94, 242, 255, .75), inset 0 0 8px rgba(94, 242, 255, .6); } }
+
+/* Step pills read as a progress track: done steps fill with light. */
+.steps { position: relative; }
+.step-pill.done, .step-pill.active { background: linear-gradient(90deg, rgba(94, 242, 255, .18), rgba(185, 140, 255, .18)); border-color: rgba(94, 242, 255, .6); box-shadow: 0 0 14px rgba(94, 242, 255, .25); }
+
+@media (prefers-reduced-motion: reduce) {
+  body::before, body::after, .logo, .live-eq i, .panel::before, .num { animation: none !important; }
+}
