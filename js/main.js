@@ -1201,3 +1201,6 @@ requestAnimationFrame(vizLoop);
 
 // Small hook for automated checks.
 window.humwave = { state, rt, player, buildFromPrompt, composeFromPrompt, wandOptions, analyse, detectMelody, detectBeats, keepOption, runWand, buildMidi, renderAudio, encodeWav, stemEvents };
+
+// Installable app + offline support (see sw.js). Needs https or localhost.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
