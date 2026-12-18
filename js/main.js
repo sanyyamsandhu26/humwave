@@ -313,10 +313,14 @@ function analyse(samples, sr, { bars = null, aligned }) {
       let kind;
       if (role === 'drums') {
         kind = 'beats';
-        notes = detectBeats(samples, sr).map((h) => ({ t: h.t * bps, d: 0.25, m: h.m, v: h.v }));
+        const hits = detectBeats(samples, sr);
+        rt.debug = { kind: 'beats', sr, len: samples.length, hits };
+        notes = hits.map((h) => ({ t: h.t * bps, d: 0.25, m: h.m, v: h.v }));
       } else {
         kind = 'melody';
-        notes = detectMelody(samples, sr).map((n) => ({ t: n.start * bps, d: (n.end - n.start) * bps, m: n.midi, v: n.vel }));
+        const mel = detectMelody(samples, sr);
+        rt.debug = { kind: 'melody', sr, len: samples.length, notes: mel };
+        notes = mel.map((n) => ({ t: n.start * bps, d: (n.end - n.start) * bps, m: n.midi, v: n.vel }));
       }
       if (!aligned && notes.length) {
         const off = Math.floor(notes[0].t * 4) / 4;
@@ -355,6 +359,7 @@ function analyse(samples, sr, { bars = null, aligned }) {
       $('srcRoll').hidden = false;
       drawRoll($('srcRoll'), rt.source, '#ff4f8b', { drum: kind === 'beats' });
       $('hearRec').hidden = false;
+      $('saveRec').hidden = false;
       $('clearRec').hidden = false;
       setRecUi('idle');
       markSteps();
@@ -384,7 +389,7 @@ async function hearRecording() {
 function clearRecording() {
   rt.source = null; rt.sourceKind = null; rt.sourceSamples = null;
   $('detectedText').textContent = 'Nothing recorded yet. You can also skip this and let the wand write something.';
-  $('srcRoll').hidden = true; $('hearRec').hidden = true; $('clearRec').hidden = true;
+  $('srcRoll').hidden = true; $('hearRec').hidden = true; $('saveRec').hidden = true; $('clearRec').hidden = true;
   drawWave($('recWave'), null);
   markSteps();
 }
@@ -926,6 +931,14 @@ function wire() {
     } catch (err) { toast('Couldn\'t read that audio file.', true); }
   };
   $('hearRec').onclick = hearRecording;
+  $('saveRec').onclick = () => {
+    if (!rt.sourceSamples) return;
+    const ctx = window.Tone.getContext().rawContext;
+    const buf = ctx.createBuffer(1, rt.sourceSamples.length, rt.sourceSr);
+    buf.copyToChannel(rt.sourceSamples, 0);
+    const kind = rt.sourceKind === 'beats' ? 'beatbox' : 'hum';
+    downloadBytes(encodeWav(buf), `humwave-${kind}-${state.project.bpm}bpm-${Date.now().toString(36)}.wav`, 'audio/wav');
+  };
   $('clearRec').onclick = clearRecording;
   $('wandBtn').onclick = () => runWand(false);
   $('rerollBtn').onclick = () => runWand(true);

@@ -1,5 +1,28 @@
 // Microphone capture with timing that lines up with the app's clock (for count-in recording).
 
+// Runs on the audio thread: collects mic samples into 2048-sample chunks stamped with the audio clock.
+const WORKLET_CODE = `
+class HumwaveMic extends AudioWorkletProcessor {
+  constructor() { super(); this.buf = new Float32Array(2048); this.n = 0; this.t0 = 0; }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (!ch) return true;
+    if (this.n === 0) this.t0 = currentTime;
+    const take = Math.min(ch.length, this.buf.length - this.n);
+    this.buf.set(ch.subarray(0, take), this.n);
+    this.n += take;
+    if (this.n === this.buf.length) {
+      this.port.postMessage({ t: this.t0, d: this.buf });
+      this.buf = new Float32Array(2048);
+      this.n = 0;
+      if (take < ch.length) { this.t0 = currentTime + take / sampleRate; this.buf.set(ch.subarray(take)); this.n = ch.length - take; }
+    }
+    return true;
+  }
+}
+registerProcessor('humwave-mic', HumwaveMic);
+`;
+
 export class MicRecorder {
   constructor() {
     this.stream = null;
@@ -21,21 +44,24 @@ export class MicRecorder {
     });
     const ctx = this.ctx;
     this.sr = ctx.sampleRate;
+    if (!MicRecorder.workletReady) {
+      const url = URL.createObjectURL(new Blob([WORKLET_CODE], { type: 'text/javascript' }));
+      MicRecorder.workletReady = ctx.audioWorklet.addModule(url);
+    }
+    await MicRecorder.workletReady;
     this.source = ctx.createMediaStreamSource(this.stream);
-    this.proc = ctx.createScriptProcessor(2048, 1, 1);
+    this.proc = window.Tone.getContext().createAudioWorkletNode('humwave-mic', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
     this.silent = ctx.createGain();
     this.silent.gain.value = 0;
-    this.proc.onaudioprocess = (e) => {
-      const data = e.inputBuffer.getChannelData(0);
+    const lat = ctx.baseLatency || 0;
+    this.proc.port.onmessage = ({ data }) => {
+      const d = data.d;
       let sum = 0;
-      for (let i = 0; i < data.length; i += 4) sum += data[i] * data[i];
-      this.level = Math.sqrt(sum / (data.length / 4));
+      for (let i = 0; i < d.length; i += 4) sum += d[i] * d[i];
+      this.level = Math.sqrt(sum / (d.length / 4));
       this.onlevel && this.onlevel(this.level);
-      if (this.recording) {
-        // Estimate when these samples entered the mic, on the audio clock.
-        const t = e.playbackTime - data.length / this.sr - (ctx.baseLatency || 0);
-        this.chunks.push({ t, data: new Float32Array(data) });
-      }
+      // data.t is when the first sample of this chunk reached the audio clock.
+      if (this.recording) this.chunks.push({ t: data.t - lat, data: d });
     };
     this.source.connect(this.proc);
     this.proc.connect(this.silent);
@@ -70,7 +96,7 @@ export class MicRecorder {
   close() {
     if (!this.stream) return;
     this.stream.getTracks().forEach((t) => t.stop());
-    try { this.source.disconnect(); this.proc.disconnect(); this.silent.disconnect(); } catch (e) { /* gone */ }
+    try { this.proc.port.onmessage = null; this.source.disconnect(); this.proc.disconnect(); this.silent.disconnect(); } catch (e) { /* gone */ }
     this.stream = null;
   }
 }
