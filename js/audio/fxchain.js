@@ -1,0 +1,84 @@
+// Per-stem effects chain driven by simple 0..1 settings:
+// grit (drive), wah, chorus, phaser, lofi (tape wobble + dull top), bright (tone), energy (compression),
+// delay (echo) and space (reverb). Every effect is always present and fades in with its setting,
+// so moving a slider never needs a rebuild.
+
+export const DEFAULT_SOUND = { grit: 0, wah: 0, chorus: 0, phaser: 0, lofi: 0, bright: 0.6, energy: 0.5, delay: 0, space: 0.3, humanize: 0.3, volume: 0.8 };
+
+export class FxChain {
+  constructor(settings = {}) {
+    const T = window.Tone;
+    this.s = { ...DEFAULT_SOUND, ...settings };
+    this.input = new T.Gain(1);
+    this.wah = new T.AutoWah({ baseFrequency: 120, octaves: 5, sensitivity: -30, Q: 4, wet: 0 });
+    this.drive = new T.Distortion({ distortion: 0.4, oversample: '2x', wet: 0 });
+    this.driveTone = new T.Filter({ type: 'lowpass', frequency: 20000, Q: 0.5 });
+    this.chorus = new T.Chorus({ frequency: 1.5, delayTime: 3.5, depth: 0.7, wet: 0 }).start();
+    this.phaser = new T.Phaser({ frequency: 0.4, octaves: 3, baseFrequency: 400, wet: 0 });
+    this.wobble = new T.Vibrato({ frequency: 0.6, depth: 0, wet: 1 });
+    this.lowCut = new T.Filter({ type: 'highpass', frequency: 20, Q: 0.5 });
+    this.tone = new T.Filter({ type: 'lowpass', frequency: 12000, Q: 0.4 });
+    this.comp = new T.Compressor({ threshold: -18, ratio: 3, attack: 0.01, release: 0.15 });
+    this.echo = new T.FeedbackDelay({ delayTime: '8n.', feedback: 0.3, wet: 0 });
+    this.verb = new T.Reverb({ decay: 2.5, preDelay: 0.02, wet: 0.15 });
+    this.out = new T.Volume(0);
+    this.output = this.out;
+    this.input.chain(this.wah, this.drive, this.driveTone, this.chorus, this.phaser, this.wobble, this.lowCut, this.tone, this.comp, this.echo, this.verb, this.out);
+    this.ready = this.verb.ready || Promise.resolve();
+    this._decay = 2.5;
+    this.apply(this.s, true);
+  }
+
+  apply(settings = {}, immediate = false) {
+    this.s = { ...this.s, ...settings };
+    const s = this.s;
+    const ramp = (param, v) => { if (immediate) param.value = v; else param.rampTo(v, 0.08); };
+    ramp(this.wah.wet, s.wah * 0.9);
+    this.drive.distortion = 0.25 + s.grit * 0.75;
+    ramp(this.drive.wet, Math.min(1, s.grit * 1.3));
+    ramp(this.driveTone.frequency, s.grit > 0 ? 9000 - s.grit * 4500 : 20000);
+    ramp(this.chorus.wet, s.chorus * 0.8);
+    ramp(this.phaser.wet, s.phaser * 0.8);
+    ramp(this.wobble.depth, s.lofi * 0.12);
+    ramp(this.lowCut.frequency, 20 + s.lofi * 180);
+    const toneHz = 700 * Math.pow(18000 / 700, s.bright) * (1 - s.lofi * 0.6);
+    ramp(this.tone.frequency, Math.max(500, toneHz));
+    ramp(this.comp.threshold, -8 - s.energy * 22);
+    ramp(this.comp.ratio, 1.5 + s.energy * 5);
+    ramp(this.echo.wet, s.delay * 0.45);
+    ramp(this.verb.wet, Math.min(0.75, s.space * 0.6));
+    const db = s.volume <= 0.001 ? -Infinity : 20 * Math.log10(s.volume);
+    ramp(this.out.volume, db);
+    const decay = 0.8 + s.space * 6;
+    if (Math.abs(decay - this._decay) > 0.4) {
+      this._decay = decay;
+      clearTimeout(this._decayTimer);
+      const setDecay = () => { try { this.verb.decay = decay; this.ready = this.verb.ready || this.ready; } catch (e) { /* ignore */ } };
+      if (immediate) setDecay(); else this._decayTimer = setTimeout(setDecay, 250);
+    }
+  }
+
+  dispose() {
+    clearTimeout(this._decayTimer);
+    [this.input, this.wah, this.drive, this.driveTone, this.chorus, this.phaser, this.wobble, this.lowCut, this.tone, this.comp, this.echo, this.verb, this.out]
+      .forEach((n) => { try { n.dispose(); } catch (e) { /* already gone */ } });
+  }
+}
+
+// Master bus: gentle glue compression and a limiter, plus analysers for the visuals.
+export class MasterBus {
+  constructor(toDestination = true) {
+    const T = window.Tone;
+    this.input = new T.Gain(0.75);
+    this.comp = new T.Compressor({ threshold: -14, ratio: 2.5, attack: 0.02, release: 0.2 });
+    this.limiter = new T.Limiter(-1);
+    this.fft = new T.Analyser('fft', 256);
+    this.wave = new T.Analyser('waveform', 512);
+    this.input.chain(this.comp, this.limiter);
+    this.limiter.connect(this.fft);
+    this.limiter.connect(this.wave);
+    if (toDestination) this.limiter.toDestination();
+    this.output = this.limiter;
+  }
+  dispose() { [this.input, this.comp, this.limiter, this.fft, this.wave].forEach((n) => n.dispose()); }
+}

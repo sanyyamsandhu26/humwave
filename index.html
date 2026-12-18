@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Humwave</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <!-- Audio engine: Tone.js (MIT license) -->
+  <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>
+</head>
+<body>
+  <div id="noTone" class="fatal" hidden>
+    Couldn't load the audio engine. Check your internet connection and reload the page.
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">HUMWAVE</span>
+      <input id="projectName" class="project-name" value="Untitled beat" aria-label="Project name" />
+    </div>
+    <nav class="steps" id="steps" aria-label="Steps">
+      <button data-step="1" class="step-pill">1 Sound</button>
+      <button data-step="2" class="step-pill">2 Style</button>
+      <button data-step="3" class="step-pill">3 Hum</button>
+      <button data-step="4" class="step-pill">4 Stems</button>
+    </nav>
+    <div class="song-controls">
+      <button id="playSong" class="btn btn-play" title="Play the whole song (Space)">▶ Play song</button>
+      <label class="mini">BPM <input id="bpm" type="number" min="50" max="220" value="100" /></label>
+      <label class="mini">Key
+        <select id="key"></select>
+      </label>
+      <select id="scale" aria-label="Scale"></select>
+      <div class="menu-wrap">
+        <button id="fileMenuBtn" class="btn">File ▾</button>
+        <div id="fileMenu" class="menu" hidden>
+          <button data-act="new">New project</button>
+          <button data-act="save">Save project file</button>
+          <button data-act="open">Open project file…</button>
+          <hr />
+          <button data-act="wav">Export song as WAV</button>
+          <button data-act="stemwavs">Export each stem as WAV</button>
+          <button data-act="midi">Export MIDI (all stems)</button>
+        </div>
+      </div>
+      <button id="flBtn" class="btn btn-fl" title="Send to FL Studio"><span id="flDot" class="dot"></span> FL Studio</button>
+      <input id="openFile" type="file" accept=".json,.humwave" hidden />
+    </div>
+  </header>
+
+  <section class="viz-strip" id="vizStrip">
+    <canvas id="viz"></canvas>
+    <div class="viz-controls">
+      <button data-viz="bars" class="chip">Bars</button>
+      <button data-viz="wave" class="chip">Wave</button>
+      <button data-viz="particles" class="chip">Particles</button>
+      <button data-viz="orbit" class="chip">Orbit</button>
+      <button id="vizBig" class="chip">Big view</button>
+    </div>
+  </section>
+
+  <main class="grid">
+    <!-- Step 1 -->
+    <section class="panel" id="panel1" data-step="1">
+      <h2><span class="num">1</span> What do you want to make?</h2>
+      <div id="categories" class="cat-grid"></div>
+      <div class="sub-head">
+        <h3 id="catTitle">Instruments</h3>
+        <span class="muted small" id="loadNote"></span>
+      </div>
+      <div id="instruments" class="inst-list"></div>
+    </section>
+
+    <!-- Step 2 -->
+    <section class="panel" id="panel2" data-step="2">
+      <h2><span class="num">2</span> Pick a style</h2>
+      <input id="genreSearch" class="search" placeholder="Search styles: trap, jazz, drum and bass…" />
+      <div id="genres" class="genre-wrap"></div>
+      <p id="genreDesc" class="genre-desc"></p>
+      <label class="field-label" for="describe">Describe the sound you hear in your head</label>
+      <textarea id="describe" rows="2" placeholder="Screaming psychedelic lead, heavy fuzz, wah sweeps, loud tube amp, raw"></textarea>
+      <div id="sliders" class="sliders"></div>
+      <button id="moreSound" class="link-btn">More sound controls ▾</button>
+    </section>
+
+    <!-- Step 3 -->
+    <section class="panel wide" id="panel3" data-step="3">
+      <h2><span class="num">3</span> <span id="humTitle">Hum, whistle or sing your idea</span></h2>
+      <div class="capture">
+        <button id="recBtn" class="rec-btn" aria-label="Record">
+          <span class="rec-icon"></span>
+          <span id="recLabel">Record</span>
+        </button>
+        <div class="capture-main">
+          <div class="capture-opts">
+            <label class="mini">Length
+              <select id="recBars">
+                <option value="1">1 bar</option>
+                <option value="2" selected>2 bars</option>
+                <option value="4">4 bars</option>
+                <option value="8">8 bars</option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" id="metronome" checked /> Click + count-in</label>
+            <label class="check"><input type="checkbox" id="playAlong" checked /> Play my stems while I record</label>
+            <button id="uploadBtn" class="btn small">Use an audio file…</button>
+            <input id="uploadFile" type="file" accept="audio/*" hidden />
+          </div>
+          <div class="meter"><div id="meterFill"></div></div>
+          <canvas id="recWave" class="rec-wave"></canvas>
+          <div class="detected">
+            <span id="detectedText" class="muted">Nothing recorded yet. You can also skip this and let the wand write something.</span>
+            <button id="hearRec" class="btn small" hidden>▶ Hear my recording</button>
+            <button id="clearRec" class="btn small" hidden>Clear</button>
+          </div>
+          <canvas id="srcRoll" class="roll big" hidden></canvas>
+        </div>
+        <div class="wand-box">
+          <button id="wandBtn" class="wand-btn">
+            <span class="wand-icon">✦</span>
+            <span>Magic wand</span>
+            <small>show me ideas</small>
+          </button>
+          <button id="rerollBtn" class="btn small" hidden>More ideas</button>
+          <label class="check"><input type="checkbox" id="withSong" checked /> Preview with my song</label>
+        </div>
+      </div>
+      <div id="options" class="options"></div>
+    </section>
+
+    <!-- Step 4 -->
+    <section class="panel wide" id="panel4" data-step="4">
+      <div class="stems-head">
+        <h2><span class="num">4</span> Your stems</h2>
+        <div class="stems-tools">
+          <label class="mini">Section length
+            <select id="sectionBars">
+              <option value="2">2 bars</option>
+              <option value="4" selected>4 bars</option>
+              <option value="8">8 bars</option>
+            </select>
+          </label>
+          <button id="exportMidiBtn" class="btn small">⬇ MIDI</button>
+          <button id="exportWavBtn" class="btn small">⬇ WAV</button>
+        </div>
+      </div>
+      <p class="muted small">Switch each stem on or off per section to build your song. Stems loop to fill each section.</p>
+      <div class="timeline-head" id="timelineHead"></div>
+      <div id="stems" class="stems"></div>
+    </section>
+  </main>
+
+  <!-- FL Studio dialog -->
+  <div id="flDialog" class="dialog-back" hidden>
+    <div class="dialog" role="dialog" aria-labelledby="flTitle">
+      <h2 id="flTitle">Send to FL Studio</h2>
+      <h3>Option 1: Drag in a MIDI file</h3>
+      <p>Exports every stem as its own MIDI track. Drag the file into FL Studio's Playlist or a Piano Roll, then pick any instrument for each track. Drums use standard drum note numbers, so they line up with FPC.</p>
+      <button id="flMidi" class="btn">⬇ Download MIDI for FL Studio</button>
+      <h3>Option 2: Play live into FL Studio</h3>
+      <ol class="small">
+        <li>Install the free <b>loopMIDI</b> app (by Tobias Erichsen) and create one port.</li>
+        <li>In FL Studio, open Options → MIDI Settings and enable the loopMIDI port as an input.</li>
+        <li>Click Connect below, pick the loopMIDI port and turn on live sending.</li>
+      </ol>
+      <div class="fl-row">
+        <button id="midiConnect" class="btn">Connect</button>
+        <select id="midiOutSel"><option value="">No MIDI outputs yet</option></select>
+      </div>
+      <label class="check"><input type="checkbox" id="midiLive" /> Send notes live while playing</label>
+      <label class="check"><input type="checkbox" id="midiMute" /> Mute Humwave's own sound (let FL Studio play)</label>
+      <p id="midiMsg" class="muted small"></p>
+      <div class="dialog-actions"><button id="flClose" class="btn">Done</button></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
