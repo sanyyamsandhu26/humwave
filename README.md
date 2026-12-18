@@ -17,17 +17,29 @@ loaded from the web the first time you use them.
 
 ## How to use it
 
+0. **Describe your idea** (top box): type what you want and press **Build it**, for example
+   "8-bar intro, bluesy guitar riff in the style of Jimi Hendrix and Stevie Ray Vaughan" or
+   "full instrumental: dark trap like Metro Boomin, 140 bpm". It understands sections (intro,
+   verse, hook, outro, whole song), instruments, about 50 styles, tempo, key, mood and about 35
+   artists. Artists are style profiles (their usual chords, tone, groove and phrasing), never
+   their actual songs. **Make the whole song** builds drums, bass, chords, lead, a counter-melody
+   and a riser, arranged into Intro, Verse, Hook and Outro. Every result is ordinary stems you
+   can change. **Try another version** re-rolls it and **Undo** takes it back out.
 1. **Sound**: pick a category (Drums, Bass, Guitar…) and an instrument. Press ▶ to hear it.
    Instruments marked *real samples* are recordings of real instruments.
 2. **Style**: pick a genre (55 styles from trap to bossa nova). Type how you want it to sound,
    for example "heavy fuzz, wah, loud tube amp", or use the Grit, Space, Energy and Tone sliders.
 3. **Hum**: press Record. You get a 4-click count-in, then hum, whistle, sing or beatbox for the
    length you chose. Turn off *Click + count-in* to record freely and press Stop when done.
-   You can also load an audio file. Humwave detects the notes (or the kicks, snares and hats) and
-   sets the song's key from your first melody.
-4. **Magic wand**: shows several ideas at once. With a recording it polishes your melody and
-   offers styled versions (genre phrasing, lead flair, harmonies, call and answer, wild card).
-   Without one, it writes ideas in the chosen style. Press **More ideas** for a new set.
+   You can also load an audio file. Humwave detects the notes (or the kicks, snares and hats):
+   it ignores the scoop into a note and vibrato, corrects for singing a bit sharp or flat, and
+   shows the notes you actually sang. It sets the song's key from your first melody when the key
+   is clear. **⬇ Save my recording** saves the take as a WAV.
+4. **Magic wand**: shows several ideas at once, and every press gives new ones (it remembers what
+   it already showed you). With a recording, every idea is built from your tune: polished,
+   repeated as a sequence, turned into a hook, decorated, simplified, half or double speed,
+   harmonised, a new ending, genre phrasing and more. Without one, it writes ideas from the
+   style's rhythms, kits and chord progressions.
    Preview each one, with or without the rest of your song playing.
 5. **Stems**: press **Keep as stem** on ideas you like. In the stems list, switch each stem on or
    off for Intro, Verse, Hook and Outro to build the song. ⚙ opens sound settings, octave shift,
@@ -35,6 +47,8 @@ loaded from the web the first time you use them.
 
 Press **Space** to play or stop the song.
 
+To check the hum detector after changing it, open the app, then in the browser console run
+`(await import('/tools/humtest.js')).run({ now: (await import('/js/capture/pitch.js')).detectMelody })`.
 ## FL Studio
 
 Click **FL Studio** in the top bar.

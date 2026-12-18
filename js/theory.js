@@ -121,15 +121,53 @@ export function detectKey(notes) {
     for (let i = 0; i < 12; i++) { num += (a[i] - ma) * (b[i] - mb); da += (a[i] - ma) ** 2; db += (b[i] - mb) ** 2; }
     return num / Math.sqrt(da * db || 1);
   };
-  let best = { score: -Infinity, root: 0, mode: 'minor' };
+  // Short hums have few notes, so the main test is "which scale holds what was sung" (weighted by length),
+  // then the classic Krumhansl profile, then where the line starts and ends (melodies tend to land on home).
+  const total = hist.reduce((s, h) => s + h, 0);
+  const firstPc = mod(Math.round(notes[0].m), 12);
+  const lastPc = mod(Math.round(notes[notes.length - 1].m), 12);
+  const longest = notes.reduce((a, b) => (b.d > a.d ? b : a), notes[0]);
+  const longPc = mod(Math.round(longest.m), 12);
+  const all = [];
   for (let r = 0; r < 12; r++) {
     const rot = (p) => p.map((_, i) => p[mod(i - r, 12)]);
-    const sMaj = corr(hist, rot(KS_MAJOR));
-    const sMin = corr(hist, rot(KS_MINOR));
-    if (sMaj > best.score) best = { score: sMaj, root: r, mode: 'major' };
-    if (sMin > best.score) best = { score: sMin, root: r, mode: 'minor' };
+    for (const mode of ['major', 'minor']) {
+      const pcs = scalePcs(r, mode);
+      const fit = pcs.reduce((s, pc) => s + hist[pc], 0) / total;
+      const ks = corr(hist, rot(mode === 'major' ? KS_MAJOR : KS_MINOR));
+      const home = (lastPc === r ? 0.12 : 0) + (firstPc === r ? 0.05 : 0) + (longPc === r ? 0.05 : 0);
+      all.push({ score: fit * 2 + ks * 0.5 + home, fit, ks, root: r, mode });
+    }
   }
-  return best;
+  all.sort((a, b) => b.score - a.score);
+  // Relative major/minor share their notes, so the margin is measured against the best *different* scale.
+  const best = all[0];
+  const relRoot = best.mode === 'major' ? mod(best.root + 9, 12) : mod(best.root + 3, 12);
+  const rival = all.find((k) => k !== best && !(k.root === relRoot && k.mode !== best.mode)) || all[1];
+  const distinct = hist.filter((h) => h > 0).length;
+  // "Confident" = the scale holds nearly everything sung and there were enough different notes to tell.
+  return { ...best, margin: best.score - rival.score, confident: best.fit >= 0.9 && distinct >= 4 && notes.length >= 5 };
+}
+
+// The 7-note scale a 5- or 6-note scale lives in (so snapping never squeezes a hum into a pentatonic box).
+export function parentScale(scale) {
+  if (scale === 'minorPent' || scale === 'blues') return 'minor';
+  if (scale === 'majorPent') return 'major';
+  return SCALES[scale] ? scale : 'minor';
+}
+
+// Gentle snap: keep the nearest semitone unless it is out of the key AND the sung pitch sat close to
+// the boundary with an in-key neighbour. Deliberate out-of-key notes survive.
+// `tolerance` = how close (in semitones) to the half-way point between two notes counts as "in between".
+export function softSnap(m, root, scale, tolerance = 0.3) {
+  const sc = parentScale(scale);
+  const k = Math.round(m);
+  if (inScale(k, root, sc)) return k;
+  const frac = m - k; // -0.5..0.5
+  const edge = 0.5 - tolerance;
+  if (frac >= edge && inScale(k + 1, root, sc)) return k + 1;
+  if (frac <= -edge && inScale(k - 1, root, sc)) return k - 1;
+  return k;
 }
 
 // Small seeded random generator so the wand can be re-rolled deterministically.

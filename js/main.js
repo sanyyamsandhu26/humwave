@@ -9,8 +9,9 @@ import { isSoundfontLoaded, loadSoundfont } from './audio/soundfont.js';
 import { MicRecorder, decodeFile } from './capture/recorder.js';
 import { detectMelody } from './capture/pitch.js';
 import { detectBeats } from './capture/beats.js';
-import { wandOptions } from './wand.js';
+import { wandOptions, fingerprint } from './wand.js';
 import { SECTION_NAMES, songBeats, stemEvents } from './song.js';
+import { composeFromPrompt, describeSpec, PROMPT_EXAMPLES } from './compose.js';
 import { buildMidi, downloadBytes } from './export/midi.js';
 import { renderStems as renderAudio, encodeWav } from './export/render.js';
 
@@ -53,7 +54,7 @@ function loadState() {
   return null;
 }
 const state = loadState() || defaultState();
-const rt = { source: null, sourceKind: null, sourceSamples: null, sourceSr: 44100, options: [], seed: 1, playingOpt: -1, rec: 'idle', openStem: null, playingStem: null };
+const rt = { source: null, sourceKind: null, sourceSamples: null, sourceSr: 44100, options: [], seed: 1, playingOpt: -1, rec: 'idle', openStem: null, playingStem: null, sourceId: 0, wandKey: null, wandHistory: [], wandRound: 0 };
 let saveTimer;
 function save() {
   clearTimeout(saveTimer);
@@ -336,25 +337,31 @@ function analyse(samples, sr, { bars = null, aligned }) {
       const end = Math.max(...notes.map((n) => n.t + n.d));
       const b = bars || Math.max(1, Math.min(8, Math.ceil(end / 4 - 0.05)));
       rt.source = { notes: notes.filter((n) => n.t < b * 4), bars: b };
+      rt.sourceId++;
       rt.sourceKind = kind;
       let keyMsg = '';
       if (kind === 'melody' && !state.stems.length) {
         const k = detectKey(rt.source.notes);
-        if (k) {
+        if (k && k.confident) {
           const g = genre();
+          // Use the style's scale only when it is a full 7-note scale of the right mood; never a pentatonic box.
+          const seven = !['minorPent', 'majorPent', 'blues'].includes(g.scale);
           state.project.key = k.root;
-          state.project.scale = k.mode === 'major' ? (isMinorish(g.scale) ? 'major' : g.scale) : (isMinorish(g.scale) ? g.scale : 'minor');
+          state.project.scale = k.mode === 'major' ? (seven && !isMinorish(g.scale) ? g.scale : 'major') : (seven && isMinorish(g.scale) ? g.scale : 'minor');
           state.project.progression = null;
           renderTopbar();
-          keyMsg = ` · key set to ${NOTE_NAMES[k.root]} ${SCALE_LABELS[state.project.scale].toLowerCase()}`;
-        }
+          keyMsg = ` · key: ${NOTE_NAMES[k.root]} ${SCALE_LABELS[state.project.scale].toLowerCase()}`;
+        } else if (k) keyMsg = ' · key unclear, kept the song key';
       }
+      const tuning = rt.debug && rt.debug.notes && rt.debug.notes.tuning;
+      const tuneMsg = tuning && Math.abs(tuning) >= 0.1 ? ` · you were ${Math.round(Math.abs(tuning) * 100)} cents ${tuning > 0 ? 'sharp' : 'flat'}, corrected` : '';
       if (kind === 'beats') {
         const c = (m) => notes.filter((n) => n.m === m).length;
         $('detectedText').textContent = `Heard ${notes.length} hits: ${c(36)} kicks, ${c(38)} snares, ${c(42) + c(46)} hats.`;
       } else {
-        const names = rt.source.notes.slice(0, 10).map((n) => midiToName(snapToScale(n.m, state.project.key, state.project.scale))).join(' ');
-        $('detectedText').textContent = `Heard ${rt.source.notes.length} notes: ${names}${rt.source.notes.length > 10 ? ' …' : ''}${keyMsg}`;
+        // Show what was actually sung (nearest notes), not a version squeezed into a scale.
+        const names = rt.source.notes.slice(0, 12).map((n) => midiToName(Math.round(n.m))).join(' ');
+        $('detectedText').textContent = `Heard ${rt.source.notes.length} notes: ${names}${rt.source.notes.length > 12 ? ' …' : ''}${keyMsg}${tuneMsg}`;
       }
       $('srcRoll').hidden = false;
       drawRoll($('srcRoll'), rt.source, '#ff4f8b', { drum: kind === 'beats' });
@@ -394,20 +401,31 @@ function clearRecording() {
   markSteps();
 }
 
-function runWand(reroll) {
-  rt.seed = reroll ? rt.seed + 1 : Math.floor(Math.random() * 100000);
+// Every press gives new ideas: the wand remembers what it showed for this sound, style and recording.
+function wandContextKey(useSource) {
+  return [state.instrumentId, state.genreId, state.project.key, state.project.scale, useSource ? rt.sourceId : 'none'].join('|');
+}
+
+function runWand() {
+  rt.seed = Math.floor(Math.random() * 1e9);
   const i = inst();
   const btn = $('wandBtn');
   btn.classList.add('busy');
   setTimeout(() => {
     try {
       const useSource = rt.source && ((i.role === 'drums' && rt.sourceKind === 'beats') || (i.role !== 'drums' && rt.sourceKind === 'melody'));
+      const key = wandContextKey(useSource);
+      if (rt.wandKey !== key) { rt.wandKey = key; rt.wandHistory = []; rt.wandRound = 0; }
       rt.options = wandOptions({
         inst: i, genre: genre(), project: state.project, sound: currentSound(),
         source: useSource ? rt.source : null, sourceKind: rt.sourceKind,
         stems: state.stems, seed: rt.seed,
         bars: useSource ? rt.source.bars : state.project.sectionBars,
+        history: rt.wandHistory, round: rt.wandRound,
       });
+      rt.options.forEach((o) => rt.wandHistory.push({ title: o.title, fp: fingerprint(o.phrase.notes) }));
+      if (rt.wandHistory.length > 60) rt.wandHistory.splice(0, rt.wandHistory.length - 60);
+      rt.wandRound++;
       rt.playingOpt = -1;
       player.stop();
       renderOptions();
@@ -586,6 +604,64 @@ function restartIfPlaying() {
     const pos = player.positionBeats() || 0;
     player.playSong(state.project, state.stems, { fromBeat: pos % songBeats(state.project) });
   }, 120);
+}
+
+// ---------------- Prompt studio ----------------
+function newStemId() { return 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+async function buildFromPrompt(text, { again = false } = {}) {
+  text = (text || '').trim();
+  if (!text) { toast('Type an idea first, or tap one of the examples.'); return; }
+  if (again && rt.lastBuild) undoBuild(true);
+  const btns = [$('promptBuild'), $('songBuild')];
+  btns.forEach((b) => b.classList.add('busy'));
+  try {
+    await player.stop();
+    const before = { project: JSON.parse(JSON.stringify(state.project)), stemCount: state.stems.length };
+    const res = composeFromPrompt(text, {
+      project: state.project, stems: state.stems, source: rt.source, sourceKind: rt.sourceKind,
+      fallbackGenreId: state.genreId, seed: Math.floor(Math.random() * 1e9),
+    });
+    if (!res.stems.length) { toast('I couldn\'t build anything from that. Try naming an instrument or a style.', true); return; }
+    Object.assign(state.project, res.project);
+    if (genreById(res.style.id)) state.genreId = res.style.id;
+    const ids = [];
+    res.stems.forEach((s) => {
+      const stem = {
+        ...s, id: newStemId(), muted: false, solo: false, fromOption: null,
+        sections: state.project.sections.map((name) => { const k = SECTION_NAMES.indexOf(name); return k >= 0 ? !!s.sections[k] : true; }),
+        color: STEM_COLORS[state.stems.length % STEM_COLORS.length],
+      };
+      state.stems.push(stem);
+      ids.push(stem.id);
+      const i = instrumentById(stem.instrumentId);
+      if (i.src.type === 'sf') loadSoundfont(i.src, i.range).catch(() => {});
+    });
+    rt.lastBuild = { text, ids, before };
+    $('promptUnderstood').textContent = `Built ${ids.length} stem${ids.length > 1 ? 's' : ''}: ${describeSpec(res.spec, res.style, state.project)}`;
+    $('promptResult').hidden = false;
+    save(); renderAll();
+    toast('Done. Press Play song (or Space) to hear it.');
+    $('panel4').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    console.error(e);
+    toast('Something went wrong building that. Try rewording it.', true);
+  } finally {
+    btns.forEach((b) => b.classList.remove('busy'));
+  }
+}
+
+function undoBuild(quiet = false) {
+  const b = rt.lastBuild;
+  if (!b) return;
+  state.stems = state.stems.filter((s) => !b.ids.includes(s.id));
+  if (!state.stems.length || b.before.stemCount === 0) state.project = b.before.project;
+  rt.lastBuild = null;
+  if (!quiet) { $('promptResult').hidden = true; save(); renderAll(); toast('Removed what the prompt built.'); }
+}
+
+function renderPromptExamples() {
+  $('promptExamples').replaceChildren(...PROMPT_EXAMPLES.map((ex) => el('button', { onclick: () => { $('promptText').value = ex; $('promptText').focus(); } }, ex)));
 }
 
 // ---------------- Top bar ----------------
@@ -940,6 +1016,15 @@ function wire() {
     downloadBytes(encodeWav(buf), `humwave-${kind}-${state.project.bpm}bpm-${Date.now().toString(36)}.wav`, 'audio/wav');
   };
   $('clearRec').onclick = clearRecording;
+  $('promptBuild').onclick = () => buildFromPrompt($('promptText').value);
+  $('songBuild').onclick = () => {
+    const typed = $('promptText').value.trim();
+    buildFromPrompt(typed ? `full instrumental, ${typed}` : `full instrumental, ${genre().name}`);
+  };
+  $('promptText').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) buildFromPrompt($('promptText').value); });
+  $('promptAgain').onclick = () => rt.lastBuild && buildFromPrompt(rt.lastBuild.text, { again: true });
+  $('promptUndo').onclick = () => undoBuild();
+  renderPromptExamples();
   $('wandBtn').onclick = () => runWand(false);
   $('rerollBtn').onclick = () => runWand(true);
   $('exportMidiBtn').onclick = () => exportMidi();
@@ -998,4 +1083,4 @@ preload(inst());
 requestAnimationFrame(vizLoop);
 
 // Small hook for automated checks.
-window.humwave = { state, rt, player, wandOptions, analyse, detectMelody, detectBeats, keepOption, runWand, buildMidi, renderAudio, encodeWav, stemEvents };
+window.humwave = { state, rt, player, buildFromPrompt, composeFromPrompt, wandOptions, analyse, detectMelody, detectBeats, keepOption, runWand, buildMidi, renderAudio, encodeWav, stemEvents };

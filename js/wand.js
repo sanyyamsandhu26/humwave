@@ -2,7 +2,7 @@
 // Everything is generated from music-theory rules and the genre profiles; nothing is copied from songs.
 import { DRUM_LANES } from './data/genres.js';
 import {
-  rng, snapToScale, stepInScale, diatonicChord, HARMONY_FOR_SCALE, voiceChord, mod, quantize, romanFor, chordName, isMinorish,
+  rng, snapToScale, softSnap, stepInScale, diatonicChord, HARMONY_FOR_SCALE, voiceChord, mod, quantize, romanFor, chordName, isMinorish,
 } from './theory.js';
 
 const harmonyMode = (project) => HARMONY_FOR_SCALE[project.scale] || 'minor';
@@ -28,14 +28,22 @@ function mkPhrase(notes, bars) {
   };
 }
 
+// Moves the whole line by whole octaves so it fits the instrument, keeping its shape.
+// Only a note that still falls outside after the best shift is folded (rare, very wide melodies).
 export function fitRange(notes, range) {
   if (!notes.length) return notes;
   const [lo, hi] = range;
   const centre = (lo + hi) / 2;
-  const avg = notes.reduce((s, n) => s + n.m, 0) / notes.length;
-  const shift = Math.round((centre - avg) / 12) * 12;
+  let best = 0;
+  let bestScore = -Infinity;
+  for (let o = -48; o <= 48; o += 12) {
+    const inside = notes.filter((n) => n.m + o >= lo && n.m + o <= hi).length;
+    const avg = notes.reduce((s, n) => s + n.m + o, 0) / notes.length;
+    const score = inside * 100 - Math.abs(avg - centre);
+    if (score > bestScore) { bestScore = score; best = o; }
+  }
   return notes.map((n) => {
-    let m = n.m + shift;
+    let m = n.m + best;
     while (m < lo) m += 12;
     while (m > hi && m - 12 >= lo) m -= 12;
     return { ...n, m };
@@ -54,11 +62,16 @@ function monophonic(notes) {
 }
 
 // ---------- Melody ----------
+// Your melody, cleaned up: on the 16th-note grid, in key only where you were between two notes.
+// Two notes that land on the same grid slot are kept (the later one moves to the next free slot).
 export function polish(source, project, grid = 0.25) {
-  const notes = source.notes.map((n) => {
-    const t = quantize(n.t, grid);
+  const used = new Set();
+  const notes = source.notes.slice().sort((a, b) => a.t - b.t).map((n) => {
+    let t = quantize(n.t, grid);
+    while (used.has(Math.round(t / grid))) t += grid;
+    used.add(Math.round(t / grid));
     const end = Math.max(t + grid, quantize(n.t + n.d, grid));
-    return { t, d: end - t, m: snapToScale(n.m, project.key, project.scale), v: n.v ?? 0.8 };
+    return { t, d: end - t, m: softSnap(n.m, project.key, project.scale), v: n.v ?? 0.8 };
   });
   return monophonic(notes);
 }
@@ -102,14 +115,23 @@ function contourTarget(kind, x) {
     case 'rise': return x * 6;
     case 'fall': return 5 - x * 6;
     case 'wave': return 3 + Math.sin(x * Math.PI * 3) * 3;
+    case 'valley': return 6 - Math.sin(x * Math.PI) * 6;
+    case 'zigzag': return 2 + (Math.floor(x * 8) % 2 ? 4 : 0) + x * 2;
+    case 'plateau': return Math.min(5, x * 15) - Math.max(0, x - 0.8) * 15;
+    case 'leap': return x < 0.15 ? 0 : 7 - x * 5;
     default: return Math.sin(x * Math.PI) * 6; // arch
   }
 }
 
-function generateMelody(project, genre, inst, r, bars, prog, contour) {
+export const CONTOUR_NAMES = {
+  arch: 'Arching hook', rise: 'Rising lift', fall: 'Falling hook', wave: 'Rolling melody',
+  valley: 'Dip and climb', zigzag: 'Bouncing riff', plateau: 'Climb and hold', leap: 'Leap then settle',
+};
+
+export function generateMelody(project, genre, inst, r, bars, prog, contour, densityScale = 1) {
   const total = bars * 4;
   const legato = ['ambient', 'cinematic', 'orchestral', 'rnb', 'trance'].includes(genre.id) ? 0.95 : 0.8;
-  const onsets = rhythmFor(genre, r, bars, Math.max(0.3, genre.density));
+  const onsets = rhythmFor(genre, r, bars, Math.max(0.25, Math.min(1.2, genre.density * densityScale)));
   const durs = durationsFor(onsets, total, legato);
   const centre = Math.round((inst.range[0] + inst.range[1]) / 2) - 3;
   const start = snapToScale(centre, project.key, project.scale);
@@ -158,7 +180,7 @@ function regroove(polished, genre, r, bars) {
   });
 }
 
-function addFlair(notes, project, inst, sound, r) {
+export function addFlair(notes, project, inst, sound, r) {
   const out = [];
   const guitarish = inst.cat === 'guitar';
   const bluesy = ['blues', 'minorPent'].includes(project.scale);
@@ -198,16 +220,146 @@ function answerPhrase(polished, project, r, bars) {
   return [...first, ...second];
 }
 
-function harmonize(notes, project, inst, genre, sound) {
+const HARMONY_KINDS = {
+  third: { label: 'harmonised in 3rds above', make: (n, p) => [stepInScale(n.m, 2, p.key, p.scale)] },
+  sixth: { label: 'with a 6th below (sweet, soul-style)', make: (n, p) => [stepInScale(n.m, 2, p.key, p.scale) - 12] },
+  octave: { label: 'doubled an octave up', make: (n) => [n.m + 12] },
+  power: { label: 'as a power-chord riff', make: (n) => [n.m + 7, n.m + 12] },
+  fifth: { label: 'with an open 5th (big and hollow)', make: (n, p) => [stepInScale(n.m, 4, p.key, p.scale)] },
+  triad: { label: 'as full three-part harmony', make: (n, p) => [stepInScale(n.m, 2, p.key, p.scale), stepInScale(n.m, 4, p.key, p.scale)] },
+};
+
+function harmonyKindsFor(inst, genre, sound) {
   const rocky = inst.cat === 'guitar' && ((sound.grit || 0) > 0.35 || ['rock', 'metal', 'punk', 'bluesrock60s'].includes(genre.id));
-  const octave = inst.cat === 'synths' || ['Electronic'].includes(genre.group);
+  const kinds = ['third', 'sixth', 'octave', 'fifth'];
+  if (rocky) kinds.push('power', 'power');
+  if (['keys', 'strings', 'brass', 'vocals'].includes(inst.cat)) kinds.push('triad');
+  if (inst.cat === 'synths' || genre.group === 'Electronic') kinds.push('octave');
+  return kinds;
+}
+
+function harmonize(notes, project, kind) {
+  const h = HARMONY_KINDS[kind] || HARMONY_KINDS.third;
   const out = [];
   notes.forEach((n) => {
     out.push(n);
-    if (rocky) { out.push({ ...n, m: n.m + 7, v: n.v * 0.85 }); out.push({ ...n, m: n.m + 12, v: n.v * 0.7 }); } else if (octave) out.push({ ...n, m: n.m + 12, v: n.v * 0.7 });
-    else out.push({ ...n, m: stepInScale(n.m, 2, project.key, project.scale), v: n.v * 0.8 });
+    h.make(n, project).forEach((m, i) => out.push({ ...n, m, v: n.v * (0.82 - i * 0.08) }));
   });
-  return { notes: out, kind: rocky ? 'power-chord riff' : octave ? 'octave-doubled' : 'harmonised in 3rds' };
+  return { notes: out, kind: h.label };
+}
+
+// ----- More ways to develop a hummed melody (each keeps your notes recognisable) -----
+const homeNear = (m, key) => {
+  for (let o = 0; o <= 6; o++) {
+    if (mod(m - o, 12) === key) return m - o;
+    if (mod(m + o, 12) === key) return m + o;
+  }
+  return m;
+};
+
+function sequenceMotif(pol, project, r, bars) {
+  const motif = pol.filter((n) => n.t < 4);
+  if (motif.length < 2 || bars < 2) return null;
+  const step = r.pick([1, -1, 2, -2]);
+  const out = [];
+  for (let b = 0; b < bars; b++) {
+    const shift = b === bars - 1 ? 0 : step * (b % 4);
+    motif.forEach((n) => out.push({ ...n, t: n.t + b * 4, m: stepInScale(n.m, shift, project.key, project.scale) }));
+  }
+  const last = out[out.length - 1];
+  last.m = homeNear(last.m, project.key);
+  return { notes: out, desc: `Your first bar repeated, climbing ${step > 0 ? 'up' : 'down'} the scale each time, then home.` };
+}
+
+function hookify(pol, project, r, bars) {
+  const byBar = [];
+  for (let b = 0; b < bars; b++) byBar.push(pol.filter((n) => n.t >= b * 4 && n.t < b * 4 + 4));
+  const rich = byBar.map((ns, b) => ({ ns, b })).filter((x) => x.ns.length >= 2);
+  if (!rich.length) return null;
+  const pick = r.pick(rich);
+  const out = [];
+  for (let b = 0; b < bars; b++) {
+    const copy = pick.ns.map((n) => ({ ...n, t: n.t - pick.b * 4 + b * 4 }));
+    if (b % 2 === 1) {
+      const end = copy[copy.length - 1];
+      end.m = stepInScale(end.m, r.pick([-2, -1, 1, 2]), project.key, project.scale);
+    }
+    out.push(...copy);
+  }
+  out[out.length - 1].m = homeNear(out[out.length - 1].m, project.key);
+  return { notes: out, desc: `Bar ${pick.b + 1} of your hum turned into a repeating hook with a changing tail.` };
+}
+
+function embellish(pol, project, r) {
+  const out = [];
+  pol.forEach((n, i) => {
+    const next = pol[i + 1];
+    const leap = next ? Math.abs(next.m - n.m) : 0;
+    if (next && leap >= 3 && n.d >= 0.5 && r.chance(0.8)) {
+      const half = quantize(n.d / 2, 0.25) || 0.25;
+      out.push({ ...n, d: half });
+      out.push({ t: n.t + half, d: n.d - half, m: stepInScale(next.m, next.m > n.m ? -1 : 1, project.key, project.scale), v: n.v * 0.8 });
+    } else if (n.d >= 1 && r.chance(0.6)) {
+      const nb = stepInScale(n.m, r.chance(0.5) ? 1 : -1, project.key, project.scale);
+      out.push({ ...n, d: n.d - 0.5 });
+      out.push({ t: n.t + n.d - 0.5, d: 0.25, m: nb, v: n.v * 0.75 });
+      out.push({ t: n.t + n.d - 0.25, d: 0.25, m: n.m, v: n.v * 0.8 });
+    } else out.push({ ...n });
+  });
+  return { notes: out, desc: 'Passing notes and little turns that connect your notes smoothly.' };
+}
+
+function simplify(pol) {
+  const keep = pol.filter((n, i) => Math.abs(n.t % 1) < 1e-6 || n.d >= 1 || i === 0);
+  if (keep.length < 2) return null;
+  const notes = keep.map((n, i) => ({ ...n, d: Math.max(n.d, (keep[i + 1] ? keep[i + 1].t : n.t + 2) - n.t - 0.05), v: 0.85 }));
+  return { notes, desc: 'Only your strongest notes, held long. Big, simple and singable.' };
+}
+
+function anticipate(pol, r) {
+  let moved = 0;
+  const notes = pol.map((n) => {
+    if (n.t > 0 && Math.abs(n.t % 2) < 1e-6 && r.chance(0.7)) { moved++; return { ...n, t: n.t - 0.5, d: n.d + 0.5 }; }
+    return { ...n };
+  });
+  if (!moved) return null;
+  return { notes: monophonic(notes), desc: 'Your notes landing an 8th early, for a pushed, syncopated bounce.' };
+}
+
+function halfTime(pol, bars) {
+  const half = pol.filter((n) => n.t < bars * 2);
+  if (half.length < 2) return null;
+  return { notes: half.map((n) => ({ ...n, t: n.t * 2, d: n.d * 2 })), desc: 'Your melody stretched to half speed: wide and dramatic.' };
+}
+
+function doubleTime(pol, project, r, bars) {
+  if (pol.length < 2) return null;
+  const fast = pol.map((n) => ({ ...n, t: n.t / 2, d: Math.max(0.125, n.d / 2) }));
+  const second = fast.map((n) => ({ ...n, t: n.t + bars * 2 }));
+  const end = second[second.length - 1];
+  end.m = homeNear(stepInScale(end.m, r.pick([-1, 1]), project.key, project.scale), project.key);
+  return { notes: [...fast, ...second], desc: 'Your melody played twice as fast, twice, with a new ending.' };
+}
+
+function newEnding(pol, project, r, bars) {
+  const half = Math.max(1, Math.floor(bars / 2)) * 4;
+  const first = pol.filter((n) => n.t < half);
+  if (first.length < 2) return null;
+  let m = first[first.length - 1].m;
+  const second = first.map((n, i) => {
+    const toward = i > first.length * 0.6 ? Math.sign(homeNear(m, project.key) - m) : (r.chance(0.5) ? 1 : -1);
+    m = stepInScale(m, (toward || 1) * (r.chance(0.7) ? 1 : 2), project.key, project.scale);
+    return { ...n, t: n.t + half, m };
+  });
+  second[second.length - 1].m = homeNear(second[second.length - 1].m, project.key);
+  return { notes: [...first, ...second], desc: 'Your opening, then a brand-new second half that walks back home.' };
+}
+
+// Put your hummed pitches onto another rhythm (used for bass grooves).
+function pitchAt(pol, t) {
+  let best = pol[0];
+  pol.forEach((n) => { if (n.t <= t + 1e-6) best = n; });
+  return best.m;
 }
 
 function wildCard(polished, project, r) {
@@ -474,11 +626,45 @@ function sfxOptions(inst, bars) {
   ];
 }
 
+// ---------- Freshness: never show the same idea twice ----------
+export function fingerprint(notes) {
+  return notes.map((n) => `${Math.round(n.t * 4)}:${Math.round(n.m)}`);
+}
+function similarity(a, b) {
+  if (!a.length || !b.length) return a.length === b.length ? 1 : 0;
+  const B = new Set(b);
+  let hit = 0;
+  new Set(a).forEach((x) => { if (B.has(x)) hit++; });
+  return hit / Math.max(new Set(a).size, B.size);
+}
+
+// Picks `count` candidates: unseen titles first, never a near-copy of anything shown before or alongside.
+function choose(cands, history, r, count, pinned = []) {
+  const seenTitles = new Map();
+  history.forEach((h) => seenTitles.set(h.title, (seenTitles.get(h.title) || 0) + 1));
+  const chosen = [...pinned];
+  const isDup = (c) => chosen.some((x) => similarity(x.fp, c.fp) >= 0.8) || history.some((h) => similarity(h.fp, c.fp) >= 0.8);
+  const order = r.shuffle(cands.slice()).sort((a, b) => (seenTitles.get(a.title) || 0) - (seenTitles.get(b.title) || 0));
+  const titles = new Set(chosen.map((c) => c.title));
+  for (const pass of [0, 1]) {
+    for (const c of order) {
+      if (chosen.length >= count) break;
+      if (chosen.includes(c) || !c.notes.length || isDup(c)) continue;
+      if (pass === 0 && titles.has(c.title)) continue;
+      chosen.push(c);
+      titles.add(c.title);
+    }
+  }
+  // Out of fresh ideas: fill with the least-similar remaining ones rather than show fewer.
+  for (const c of order) { if (chosen.length >= count) break; if (!chosen.includes(c) && c.notes.length) chosen.push(c); }
+  return chosen;
+}
+
 // ---------- Main entry ----------
 // ctx: { inst, genre, project, sound, source (phrase in beats or null), sourceKind ('melody'|'beats'),
-//        stems (existing), seed, bars }
+//        stems (existing), seed, bars, history ([{fp, title}] of ideas already shown), round (0 = first press) }
 export function wandOptions(ctx) {
-  const { inst, genre, project, sound = {}, source, stems = [], seed = 1 } = ctx;
+  const { inst, genre, project, sound = {}, source, stems = [], seed = 1, history = [], round = 0 } = ctx;
   const r = rng(seed * 7919 + 13);
   const bars = Math.max(1, Math.min(8, ctx.bars || (source && source.bars) || 4));
   const role = inst.role;
@@ -496,88 +682,206 @@ export function wandOptions(ctx) {
   };
   const rankedProgs = progs.slice().sort((a, b) => scoreProg(b) - scoreProg(a));
   const songProg = project.progression && project.progression.length ? project.progression : rankedProgs[0];
-  const opts = [];
-  const add = (title, desc, notes, extra = {}) => opts.push({ title, desc, phrase: mkPhrase(notes, extra.bars || bars), ...extra });
+  // Later presses wander further from the obvious choices.
+  const progPick = (i) => (round === 0 && i === 0 ? songProg : (melodyRef ? rankedProgs[r.int(0, Math.min(rankedProgs.length, 2 + round))] : r.pick(rankedProgs)) || songProg);
+  const cands = [];
+  const pinned = [];
+  const cand = (title, desc, notes, extra = {}) => {
+    const phrase = mkPhrase(notes, extra.bars || bars);
+    const c = { title, desc, phrase, notes: phrase.notes, fp: fingerprint(phrase.notes), ...extra };
+    cands.push(c);
+    return c;
+  };
+  const finish = (count = 4) => {
+    // ctx.prefer: put the first idea whose title starts with this text first (used by the prompt composer).
+    if (ctx.prefer) {
+      const p = cands.find((c) => c.title.startsWith(ctx.prefer));
+      if (p && !pinned.includes(p)) pinned.unshift(p);
+    }
+    return choose(cands, history, r, count, pinned.slice(0, count))
+      .map(({ title, desc, phrase, progression }) => ({ title, desc, phrase, ...(progression ? { progression } : {}) }));
+  };
 
   if (role === 'drums') {
+    const extrasOf = (beat) => beat.filter((n) => ![36, 38, 39].includes(n.m));
     if (source && ctx.sourceKind === 'beats' && source.notes.length) {
       const mine = beatsFromSource(source);
-      const genreBeat = drumsFromGenre(genre, r, bars, 'main');
       const kicksMine = mine.filter((n) => n.m === 36);
-      const extras = genreBeat.filter((n) => ![36, 38, 39].includes(n.m));
       const clapSnare = genre.drums[0].c ? 39 : 38;
-      add('Your beat, tightened', 'Exactly what you beatboxed, snapped to the grid.', mine);
-      add(`Your beat + ${genre.name} hats`, `Your kicks and snares with ${genre.name.toLowerCase()} hi-hats and percussion.`, mine.filter((n) => [36, 38, 39].includes(n.m)).map((n) => (n.m === 38 ? { ...n, m: clapSnare } : n)).concat(extras));
-      add(`${genre.name} groove, your kick`, `A full ${genre.name.toLowerCase()} pattern built around your kick drum.`, genreBeat.filter((n) => n.m !== 36).concat(kicksMine.length ? kicksMine : genreBeat.filter((n) => n.m === 36)));
-      const hype = mine.concat(fill((bars - 1) * 4, genre, r), [{ t: 0, d: 0.5, m: 49, v: 0.8 }]);
-      for (let t = 0; t < bars * 4; t += 0.5) if (!hype.some((n) => Math.abs(n.t - t) < 0.01 && [42, 46].includes(n.m))) hype.push({ t, d: 0.2, m: 42, v: t % 1 ? 0.45 : 0.6 });
-      add('Hype version', 'Your beat with constant hats, a crash and a fill at the end.', hype);
+      const core = mine.filter((n) => [36, 38, 39].includes(n.m));
+      const tight = cand('Your beat, tightened', 'Exactly what you beatboxed, snapped to the grid.', mine);
+      if (round === 0) pinned.push(tight);
+      for (let k = 0; k < 3; k++) {
+        const g = drumsFromGenre(genre, r, bars, r.pick(['main', 'busy', 'wild']));
+        cand(`Your beat + ${genre.name} hats`, `Your kicks and snares with ${genre.name.toLowerCase()} hi-hats and percussion.`, core.map((n) => (n.m === 38 ? { ...n, m: clapSnare } : n)).concat(extrasOf(g)));
+        cand(`${genre.name} groove, your kick`, `A full ${genre.name.toLowerCase()} pattern built around your kick drum.`, g.filter((n) => n.m !== 36).concat(kicksMine.length ? kicksMine : g.filter((n) => n.m === 36)));
+        const hype = mine.concat(fill((bars - 1) * 4, genre, r), [{ t: 0, d: 0.5, m: 49, v: 0.8 }]);
+        const hatStep = r.pick([0.5, 0.25]);
+        for (let t = 0; t < bars * 4; t += hatStep) if (!hype.some((n) => Math.abs(n.t - t) < 0.01 && [42, 46].includes(n.m))) hype.push({ t, d: 0.2, m: 42, v: t % 1 ? 0.45 : 0.6 });
+        cand('Hype version', `Your beat with ${hatStep === 0.25 ? '16th' : '8th'}-note hats, a crash and a fill at the end.`, hype);
+        const ghosts = mine.slice();
+        for (let t = 0.75; t < bars * 4; t += 1) if (r.chance(0.5) && !ghosts.some((n) => Math.abs(n.t - t) < 0.01)) ghosts.push({ t, d: 0.2, m: 38, v: 0.3 });
+        cand('Ghost-note groove', 'Your beat with soft in-between snares for a funkier, human feel.', ghosts);
+        cand('Half-time feel', 'Your kicks, with the snare only on beat 3 of each bar. Heavy and slow.', kicksMine.concat(Array.from({ length: bars }, (_, b) => ({ t: b * 4 + 2, d: 0.25, m: clapSnare, v: 0.95 })), mine.filter((n) => [42, 46].includes(n.m))));
+        const doubled = mine.slice();
+        kicksMine.forEach((n) => { if (r.chance(0.6)) doubled.push({ ...n, t: n.t + 0.25, v: 0.7 }); });
+        cand('Double kicks', 'Your kick drum doubled with quick 16th pickups for more bounce.', doubled);
+        cand('With percussion', `Your beat plus ${genre.name.toLowerCase()} shakers, rims and toms.`, mine.concat(laneMix(genre, r, bars)));
+        drumTwists(mine, genre, r, bars).forEach(([t, d, n]) => cand(`${t} (your beat)`, d, n));
+      }
     } else {
-      add(`${genre.name} groove`, genre.desc, drumsFromGenre(genre, r, bars, 'main'));
-      add('Busier', 'More ghost notes, extra kicks and rolls.', drumsFromGenre(genre, r, bars, 'busy'));
-      add('Stripped back', 'Just the essentials: kick, snare and a few hats.', drumsFromGenre(genre, r, bars, 'minimal'));
-      add('Wild card', 'A mutated take with surprise accents.', drumsFromGenre(genre, r, bars, 'wild'));
+      const variants = [
+        ['main', `${genre.name} groove`, genre.desc], ['busy', 'Busier', 'More ghost notes, extra kicks and rolls.'],
+        ['minimal', 'Stripped back', 'Just the essentials: kick, snare and a few hats.'], ['wild', 'Wild card', 'A mutated take with surprise accents.'],
+      ];
+      for (let k = 0; k < 4; k++) {
+        variants.forEach(([v, t, d]) => cand(t, d, drumsFromGenre(genre, r, bars, v)));
+        const base = drumsFromGenre(genre, r, bars, 'main');
+        cand('Half-time', 'The same kit with the snare on beat 3: slow and heavy.', base.filter((n) => ![38, 39].includes(n.m)).concat(Array.from({ length: bars }, (_, b) => ({ t: b * 4 + 2, d: 0.25, m: genre.drums[0].c ? 39 : 38, v: 0.95 }))));
+        cand('Percussion-heavy', 'The groove plus extra shakers, rims and toms.', base.concat(laneMix(genre, r, bars)));
+        cand('Kick and snare only', 'No hats: a bare backbone to build on.', base.filter((n) => [36, 38, 39].includes(n.m)));
+        drumTwists(base, genre, r, bars).forEach(([t, d, n]) => cand(t, d, n));
+      }
     }
-    return opts;
+    return finish();
   }
 
   if (role === 'sfx') {
-    return sfxOptions(inst, bars).map((o) => ({ title: o.title, desc: o.desc, phrase: mkPhrase(o.notes, bars) }));
+    for (let k = 0; k < 4; k++) {
+      const pitch = k === 0 && round === 0 ? 0 : r.pick([-5, -3, 0, 2, 4, 7]);
+      sfxOptions(inst, bars, r).forEach((o) => cand(o.title + (pitch ? (pitch > 0 ? ' (higher)' : ' (lower)') : ''), o.desc, o.notes.map((n) => ({ ...n, m: n.m + pitch }))));
+    }
+    return finish();
   }
+
+  const pol = source && ctx.sourceKind === 'melody' && source.notes.length ? polish(source, project) : null;
 
   if (role === 'bass') {
     const drumStem = stems.find((s) => s.role === 'drums');
     let kicks = null;
     if (drumStem) kicks = [...new Set(drumStem.phrase.notes.filter((n) => n.m === 36 && n.t < 4).map((n) => n.t))].sort((a, b) => a - b);
     if ((!kicks || !kicks.length) && genre.drums[0].k) kicks = [...genre.drums[0].k].map((c, i) => (c === 'x' ? i / 4 : null)).filter((x) => x != null);
-    if (source && ctx.sourceKind === 'melody' && source.notes.length) {
-      const p = fitRange(polish(source, project).filter((n) => n.d >= 0.25), inst.range);
-      add('Your bassline, cleaned up', 'What you hummed, in key and on the grid, moved down to bass range.', p);
+    const styles = [genre.bass, ...r.shuffle(Object.keys(BASS_STYLES).filter((s) => s !== genre.bass))];
+    if (pol) {
+      const mine = fitRange(pol.filter((n) => n.d >= 0.25), inst.range);
+      const c = cand('Your bassline, cleaned up', 'What you hummed, in key and on the grid, moved down to bass range.', mine);
+      if (round === 0) pinned.push(c);
+      // Your hummed notes played with each bass style's rhythm.
+      styles.slice(0, 8).forEach((st) => {
+        const groove = bassNotes(project, genre, inst, r, bars, songProg, st, kicks);
+        const lo = inst.range[0];
+        cand(`Your notes, ${BASS_STYLES[st]}`, `Your hummed pitches played as ${BASS_STYLES[st]}.`, groove.map((n) => {
+          const pc = mod(pitchAt(mine, n.t), 12);
+          return { ...n, m: lo + mod(pc - lo, 12) + (n.m - (lo + mod(n.m - lo, 12))) };
+        }));
+      });
     }
-    const styles = [genre.bass];
-    const pool = r.shuffle(Object.keys(BASS_STYLES).filter((s) => s !== genre.bass));
-    while (styles.length < 4 - opts.length) styles.push(pool.shift());
     styles.forEach((st, i) => {
-      const prog = i === 0 ? songProg : rankedProgs[i % rankedProgs.length];
-      add(i === 0 ? `${genre.name} bass` : cap(BASS_STYLES[st]), `${cap(BASS_STYLES[st])} over ${progNames(project, prog)}.`, bassNotes(project, genre, inst, r, bars, prog, st, kicks), { progression: prog });
+      const prog = progPick(i);
+      cand(st === genre.bass ? `${genre.name} bass` : cap(BASS_STYLES[st]), `${cap(BASS_STYLES[st])} over ${progNames(project, prog)}.`, bassNotes(project, genre, inst, r, bars, prog, st, kicks), { progression: prog });
     });
-    return opts;
+    return finish();
   }
 
   if (role === 'chords') {
-    const styles = [genre.chordStyle];
-    const fits = inst.cat === 'guitar' ? ['strum', 'power', 'skank', 'arp', 'broken'] : ['sustain', 'stab', 'pulse8', 'arp', 'jazzcomp', 'broken', 'skank'];
-    r.shuffle(fits).forEach((s) => { if (styles.length < 4 && !styles.includes(s)) styles.push(s); });
+    const fits = inst.cat === 'guitar' ? ['strum', 'power', 'skank', 'arp', 'broken', 'shuffle'] : ['sustain', 'stab', 'pulse8', 'arp', 'jazzcomp', 'broken', 'skank', 'montuno', 'bossa'];
+    const styles = [genre.chordStyle, ...r.shuffle(fits.filter((s) => s !== genre.chordStyle))];
     styles.forEach((st, i) => {
-      const prog = i === 0 ? songProg : rankedProgs[(i + (seed % 3)) % rankedProgs.length];
-      add(`${progLabel(project, prog)}`, `${cap(CHORD_STYLES[st] || st)}: ${progNames(project, prog)}${melodyRef && i < 2 ? ' (fits your melody)' : ''}.`, fitRange(chordNotes(project, genre, inst, r, bars, prog, st), [inst.range[0], inst.range[1]]), { progression: prog });
+      for (let k = 0; k < 2; k++) {
+        const prog = progPick(i + k);
+        cand(`${cap(CHORD_STYLES[st] || st)}: ${progLabel(project, prog)}`, `${progNames(project, prog)}${melodyRef && prog === rankedProgs[0] ? ' (fits your melody best)' : ''}.`,
+          fitRange(chordNotes(project, genre, inst, r, bars, prog, st), [inst.range[0], inst.range[1]]), { progression: prog });
+      }
     });
-    return opts;
+    return finish();
   }
 
   // Melody (leads, solos, hooks)
-  if (source && ctx.sourceKind === 'melody' && source.notes.length) {
-    const pol = fitRange(polish(source, project), inst.range);
-    add('Your melody, polished', 'Your exact tune, in key and tightened to the beat.', pol);
-    const choices = r.shuffle(['groove', 'flair', 'harmony', 'answer', 'wild']);
-    const pickThree = choices.slice(0, 3);
-    if (inst.cat === 'guitar' && !pickThree.includes('flair')) pickThree[0] = 'flair';
-    pickThree.forEach((c) => {
-      if (c === 'groove') add(`${genre.name} phrasing`, `Your notes re-timed with a ${genre.name.toLowerCase()} rhythm.`, regroove(pol, genre, r, bars));
-      if (c === 'flair') add(inst.cat === 'guitar' ? 'Lead-guitar flair' : 'With flair', 'Slides into notes, quick runs and double-stops added.', addFlair(pol, project, inst, sound, r));
-      if (c === 'harmony') { const h = harmonize(pol, project, inst, genre, sound); add('Harmonised', `Your melody ${h.kind}.`, h.notes); }
-      if (c === 'answer') add('Call and answer', 'Your first half, then a matching reply that resolves home.', answerPhrase(pol, project, r, bars));
-      if (c === 'wild') { const w = wildCard(pol, project, r); add('Wild card', `Your melody ${w.kind}.`, w.notes); }
-    });
-    return opts;
+  if (pol) {
+    const p = fitRange(pol, inst.range);
+    const c = cand('Your melody, polished', 'Your exact tune, in key and tightened to the beat.', p);
+    if (round === 0) pinned.push(c);
+    const hk = harmonyKindsFor(inst, genre, sound);
+    for (let k = 0; k < 3; k++) {
+      cand(`${genre.name} phrasing`, `Your notes re-timed with a ${genre.name.toLowerCase()} rhythm.`, regroove(p, genre, r, bars));
+      cand(inst.cat === 'guitar' ? 'Lead-guitar flair' : 'With flair', 'Slides into notes, quick runs and double-stops added.', addFlair(p, project, inst, sound, r));
+      const h = harmonize(p, project, r.pick(hk));
+      cand(`Harmony: ${h.kind.replace(/^(harmonised in|with an?|with|as|doubled)\s*/, '')}`, `Your melody ${h.kind}.`, h.notes);
+      cand('Call and answer', 'Your first half, then a matching reply that resolves home.', answerPhrase(p, project, r, bars));
+      const w = wildCard(p, project, r);
+      cand('Wild card', `Your melody ${w.kind}.`, w.notes);
+      [
+        ['Climbing sequence', sequenceMotif(p, project, r, bars)], ['Hook loop', hookify(p, project, r, bars)],
+        ['Smooth and ornamented', embellish(p, project, r)], ['Big and simple', simplify(p)],
+        ['Pushed and syncopated', anticipate(p, r)], ['Half-speed', halfTime(p, bars)],
+        ['Double-time', doubleTime(p, project, r, bars)], ['New ending', newEnding(p, project, r, bars)],
+      ].forEach(([title, res]) => { if (res) cand(title, res.desc, fitRange(res.notes, inst.range)); });
+    }
+    return finish();
   }
-  const contours = r.shuffle(['arch', 'rise', 'fall', 'wave']);
-  const names = { arch: 'Arching hook', rise: 'Rising lift', fall: 'Falling hook', wave: 'Rolling melody' };
-  contours.forEach((c, i) => {
-    const prog = i === 0 ? songProg : rankedProgs[i % rankedProgs.length];
-    add(names[c], `A ${genre.name.toLowerCase()} ${isMinorish(project.scale) ? 'moody' : 'bright'} line over ${progNames(project, prog)}.`, generateMelody(project, genre, inst, r, bars, prog, c), { progression: prog });
+  const contours = Object.keys(CONTOUR_NAMES);
+  const feels = [[1, ''], [0.6, ', sparse'], [1.35, ', busy']];
+  for (let k = 0; k < 2; k++) {
+    r.shuffle(contours.slice()).forEach((c, i) => {
+      const [dens, word] = r.pick(feels);
+      const prog = progPick(i);
+      cand(CONTOUR_NAMES[c] + word, `A ${genre.name.toLowerCase()} ${isMinorish(project.scale) ? 'moody' : 'bright'} line over ${progNames(project, prog)}.`, generateMelody(project, genre, inst, r, bars, prog, c, dens), { progression: prog });
+    });
+  }
+  return finish();
+}
+
+// More drum ideas built on any beat (yours or the genre's), so repeated presses stay fresh.
+function drumTwists(base, genre, r, bars) {
+  const L = bars * 4;
+  const snare = genre.drums[0].c ? 39 : 38;
+  const keep = (ms) => base.filter((n) => ms.includes(n.m));
+  const without = (ms) => base.filter((n) => !ms.includes(n.m));
+  const range = (step, from = 0) => { const a = []; for (let t = from; t < L - 1e-6; t += step) a.push(t); return a; };
+  const out = [];
+  out.push(['Four on the floor', 'A kick on every beat under the groove: dance-floor drive.', without([36]).concat(range(1).map((t) => ({ t, d: 0.25, m: 36, v: 0.95 })))]);
+  const rolls = without([42, 46]);
+  range(0.5).forEach((t) => {
+    if (r.chance(0.25)) for (let k = 0; k < 3; k++) rolls.push({ t: t + k / 6, d: 0.08, m: 42, v: 0.5 + k * 0.1 });
+    else rolls.push({ t, d: 0.2, m: 42, v: t % 1 ? 0.45 : 0.65 });
   });
-  return opts;
+  out.push(['Rolling hats', 'Hi-hats with quick triplet rolls, trap-style.', rolls]);
+  const sh = base.map((n) => (Math.abs((n.t % 1) - 0.5) < 1e-6 ? { ...n, t: n.t + 1 / 6 } : { ...n }));
+  out.push(['Shuffle feel', 'Every off-beat pushed late for a swung, bouncy groove.', sh]);
+  const toms = keep([36, 38, 39]);
+  range(0.5).forEach((t) => { if (r.chance(0.45)) toms.push({ t, d: 0.25, m: r.pick([45, 48, 50, 43]), v: 0.6 + r.next() * 0.25 }); });
+  out.push(['Tom groove', 'Kick and snare with rolling tom patterns instead of hats.', toms]);
+  const lift = base.slice();
+  range(2, 1.5).forEach((t) => lift.push({ t, d: 0.4, m: 46, v: 0.7 }));
+  out.push(['Open-hat lift', 'Open hi-hats on the off-beats to lift the energy.', lift]);
+  out.push(['Rim-click groove', 'Snare swapped for a tight rim click: laid-back and dry.', base.map((n) => ([38, 39].includes(n.m) ? { ...n, m: 37, v: n.v * 0.9 } : n))]);
+  const build = without([38, 39, 42, 46]);
+  let step = 1;
+  for (let t = 0; t < L - 1e-6; t += step) {
+    build.push({ t, d: 0.15, m: snare, v: 0.4 + (t / L) * 0.55 });
+    if (t >= L / 2) step = 0.5;
+    if (t >= L * 0.75) step = 0.25;
+  }
+  out.push(['Build-up', 'A snare roll that speeds up into the next section.', build]);
+  const sync = without([36]);
+  range(4).forEach((b) => [0, 0.75, 1.5, 2.5, 3.25].forEach((t, i) => { if (i === 0 || r.chance(0.7)) sync.push({ t: b + t, d: 0.25, m: 36, v: 0.9 }); }));
+  out.push(['Syncopated kick', 'The kick dances around the beat for a funkier bounce.', sync]);
+  return out;
+}
+
+// Extra percussion lanes in the genre's spirit, for "with percussion" ideas.
+function laneMix(genre, r, bars) {
+  const lanes = r.shuffle(['b', 'm', 'r', 't', 'n', 'g']).slice(0, 2);
+  const out = [];
+  for (let bar = 0; bar < bars; bar++) {
+    lanes.forEach((lane) => {
+      for (let s = 0; s < 16; s++) {
+        const strong = s % 4 === 0 ? 0.25 : s % 2 === 0 ? 0.4 : 0.3;
+        if (r.chance(strong * (genre.density || 0.6))) out.push({ t: bar * 4 + s / 4, d: 0.2, m: DRUM_LANES[lane], v: s % 4 === 0 ? 0.65 : 0.45 });
+      }
+    });
+  }
+  return out;
 }
 
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);

@@ -60,6 +60,25 @@
   </section>
 
   <main class="grid">
+    <!-- Prompt studio: type an idea, get stems or a whole instrumental -->
+    <section class="panel wide prompt-panel" id="promptPanel">
+      <h2><span class="num">✦</span> Describe your idea</h2>
+      <p class="muted small">Type what you want: a section, instruments, a style, artists whose style inspires you, tempo, key or mood. It uses your recording too, if you made one. Artist names guide the style only; every note is new.</p>
+      <div class="prompt-row">
+        <textarea id="promptText" rows="2" placeholder="8-bar intro, bluesy guitar riff in the style of Jimi Hendrix and Stevie Ray Vaughan"></textarea>
+        <div class="prompt-btns">
+          <button id="promptBuild" class="btn primary">✦ Build it</button>
+          <button id="songBuild" class="btn" title="Drums, bass, chords, melody and effects, arranged into Intro, Verse, Hook and Outro">Make the whole song</button>
+        </div>
+      </div>
+      <div id="promptExamples" class="prompt-examples"></div>
+      <div id="promptResult" class="prompt-result" hidden>
+        <span id="promptUnderstood"></span>
+        <button id="promptAgain" class="btn small">Try another version</button>
+        <button id="promptUndo" class="btn small">Undo</button>
+      </div>
+    </section>
+
     <!-- Step 1 -->
     <section class="panel" id="panel1" data-step="1">
       <h2><span class="num">1</span> What do you want to make?</h2>
