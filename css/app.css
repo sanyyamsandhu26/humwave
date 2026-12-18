@@ -207,3 +207,143 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .prompt-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: rgba(185, 140, 255, 0.08); font-size: 13px; }
 .prompt-result #promptUnderstood { flex: 1; min-width: 240px; }
 @media (max-width: 700px) { .prompt-row { flex-direction: column; } .prompt-btns { flex-direction: row; } }
+
+/* ================= Motion & effects (see js/fx.js) ================= */
+:root {
+  --spring: cubic-bezier(.34, 1.56, .64, 1);   /* overshoots a little, then settles */
+  --snap: cubic-bezier(.2, .9, .3, 1.2);
+}
+
+/* Every interactive thing gets a springy lift on hover and a squish when pressed. */
+.btn, .chip, .genre-chip, .step-pill, .tog, .audition, .link-btn, .prompt-examples button, .menu button, .cat, .inst, .wand-btn, .rec-btn {
+  transition: transform .28s var(--spring), box-shadow .25s ease, border-color .2s ease, background-color .2s ease, color .2s ease, translate .25s var(--spring);
+  will-change: transform;
+}
+.btn:hover, .chip:hover, .genre-chip:hover, .step-pill:hover, .prompt-examples button:hover { transform: translateY(-2px) scale(1.04); }
+.tog:hover, .audition:hover { transform: scale(1.15); }
+.btn:active, .chip:active, .genre-chip:active, .step-pill:active, .tog:active, .audition:active, .prompt-examples button:active { transform: scale(.92); transition-duration: .08s; }
+.menu button:hover { transform: translateX(4px); }
+
+/* Squish-and-bounce after a click (class added by fx.js). */
+.fx-pop { animation: fx-pop .42s var(--spring); }
+@keyframes fx-pop { 0% { scale: 1; } 30% { scale: .9; } 65% { scale: 1.06; } 100% { scale: 1; } }
+
+/* Cursor glow: a soft light that follows the mouse inside the element. */
+.btn, .cat, .inst, .opt, .stem, .genre-chip, .chip, .wand-btn, .rec-btn, .tog, .step-pill { position: relative; isolation: isolate; }
+.btn::before, .cat::before, .inst::before, .opt::before, .stem::before, .wand-btn::before, .genre-chip::before, .step-pill::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  background: radial-gradient(140px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent, var(--cyan)) 22%, transparent), transparent 70%);
+  opacity: 0; transition: opacity .25s ease;
+}
+.btn:hover::before, .cat:hover::before, .inst:hover::before, .opt:hover::before, .stem:hover::before, .wand-btn:hover::before, .genre-chip:hover::before, .step-pill:hover::before { opacity: 1; }
+.panel { position: relative; }
+.panel::after {
+  content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; padding: 1px;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), rgba(94, 242, 255, .5), rgba(185, 140, 255, .25) 40%, transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  opacity: 0; transition: opacity .3s ease;
+}
+.panel:hover::after { opacity: 1; }
+
+/* Sound categories: each tile has its own colour and floats like a bubble on hover. */
+.cat:nth-child(5n+1) { --accent: #5ef2ff; } .cat:nth-child(5n+2) { --accent: #b98cff; } .cat:nth-child(5n+3) { --accent: #ff4f8b; }
+.cat:nth-child(5n+4) { --accent: #ffb35c; } .cat:nth-child(5n+5) { --accent: #4cf0a0; }
+.cat { border-radius: 18px; overflow: visible; }
+.cat:hover { transform: translateY(-5px) scale(1.07); border-color: var(--accent); box-shadow: 0 10px 26px -8px color-mix(in srgb, var(--accent) 60%, transparent), 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); color: var(--accent); }
+.cat:hover .glyph { animation: fx-wiggle .6s var(--spring); }
+.cat .glyph { display: block; transition: transform .3s var(--spring); }
+.cat.active { --cyan: var(--accent); --cyan-dim: color-mix(in srgb, var(--accent) 16%, #0d1018); color: var(--accent); border-color: var(--accent); background: var(--cyan-dim); box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 35%, transparent); }
+.cat.active .glyph { transform: scale(1.18); filter: drop-shadow(0 0 8px var(--accent)); }
+@keyframes fx-wiggle { 0% { transform: rotate(0) scale(1); } 25% { transform: rotate(-14deg) scale(1.25); } 50% { transform: rotate(10deg) scale(1.2); } 75% { transform: rotate(-5deg) scale(1.15); } 100% { transform: rotate(0) scale(1.1); } }
+
+/* Instruments and option cards lift with a coloured shadow. */
+.inst:hover { transform: translateY(-2px) scale(1.02); border-color: var(--cyan); box-shadow: 0 8px 20px -10px rgba(94, 242, 255, .6); }
+.inst.active { box-shadow: 0 0 0 1px rgba(94, 242, 255, .3), 0 0 16px rgba(94, 242, 255, .2); }
+.audition:hover { background: var(--cyan-dim); box-shadow: 0 0 12px rgba(94, 242, 255, .5); }
+.opt { --accent: var(--violet); transition: transform .3s var(--spring), box-shadow .3s ease, border-color .2s ease; }
+.opt:hover { transform: translateY(-4px) rotate(-.4deg); border-color: color-mix(in srgb, var(--violet) 60%, transparent); box-shadow: 0 14px 30px -14px rgba(185, 140, 255, .65); }
+.opt:nth-child(even):hover { transform: translateY(-4px) rotate(.4deg); }
+.opt.playing { animation: fx-breathe 1.6s ease-in-out infinite; }
+@keyframes fx-breathe { 50% { box-shadow: 0 0 28px rgba(185, 140, 255, .45); } }
+.btn-keep.kept { animation: fx-pop .5s var(--spring); }
+.stem { transition: transform .25s var(--spring), box-shadow .25s ease; }
+.stem:hover { transform: translateX(3px); box-shadow: -6px 0 18px -8px var(--c, var(--cyan)); }
+.stem { --accent: var(--c, var(--cyan)); }
+.sec-cell { transition: transform .2s var(--spring), background-color .2s ease, border-color .2s; }
+.sec-cell:hover { transform: scale(1.04); border-color: var(--c, var(--cyan)); }
+.sec-cell:active { transform: scale(.94); }
+
+/* Big buttons: shine sweep, breathing glow, magnetic lean (fx.js). */
+.btn.primary { overflow: hidden; }
+.btn.primary::after, .wand-btn::after {
+  content: ''; position: absolute; top: 0; left: -60%; width: 40%; height: 100%; pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .35), transparent); transform: skewX(-20deg);
+}
+.btn.primary:hover::after, .wand-btn:hover::after { animation: fx-shine .75s ease; }
+@keyframes fx-shine { to { left: 130%; } }
+.btn.primary:hover { box-shadow: 0 0 24px rgba(185, 140, 255, .5), 0 0 0 1px rgba(94, 242, 255, .35); }
+.wand-btn { overflow: hidden; }
+.wand-btn:hover { transform: translateY(-3px) scale(1.04); }
+.wand-btn:hover .wand-icon { animation: fx-wiggle .7s var(--spring); }
+.wand-icon { display: inline-block; }
+.rec-btn:hover { transform: scale(1.06); }
+.rec-btn:hover .rec-icon { transform: scale(1.15); }
+.rec-icon { transition: transform .3s var(--spring), border-radius .25s ease; }
+.rec-btn::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--pink); opacity: 0; pointer-events: none; }
+.rec-btn:hover::after { animation: fx-halo 1.4s ease-out infinite; }
+.rec-btn.recording::after { animation: fx-halo 1s ease-out infinite; }
+@keyframes fx-halo { from { opacity: .7; transform: scale(.95); } to { opacity: 0; transform: scale(1.35); } }
+.btn-play.playing { animation: fx-breathe-cyan 1.2s ease-in-out infinite; }
+@keyframes fx-breathe-cyan { 50% { box-shadow: 0 0 20px rgba(94, 242, 255, .55); } }
+.logo { transition: letter-spacing .4s var(--spring), text-shadow .3s; cursor: default; }
+.logo:hover { letter-spacing: 7px; text-shadow: 0 0 20px rgba(94, 242, 255, .9), 0 0 40px rgba(185, 140, 255, .5); }
+.step-pill.active { animation: fx-pop .5s var(--spring); }
+.num { transition: transform .3s var(--spring); }
+.panel:hover .num { transform: rotate(360deg) scale(1.1); transition-duration: .7s; }
+input[type=range]::-webkit-slider-thumb { transition: transform .2s var(--spring); }
+input[type=range]:hover::-webkit-slider-thumb { transform: scale(1.35); }
+input[type=range]:active::-webkit-slider-thumb { transform: scale(1.6); box-shadow: 0 0 14px rgba(94, 242, 255, .9); }
+
+/* Menus and dialogs pop open. */
+.menu:not([hidden]) { animation: fx-bubble-in .28s var(--spring); transform-origin: top right; }
+.dialog { animation: fx-bubble-in .35s var(--spring); }
+.toast { animation: fx-toast .45s var(--spring); }
+@keyframes fx-bubble-in { from { opacity: 0; transform: scale(.85) translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes fx-toast { from { opacity: 0; transform: translate(-50%, 20px) scale(.9); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+/* Things appearing for the first time pop in, one after another. */
+.fx-enter { animation: fx-enter .5s var(--spring) both; animation-delay: var(--enter-delay, 0ms); }
+@keyframes fx-enter { from { opacity: 0; transform: translateY(10px) scale(.92); } to { opacity: 1; transform: none; } }
+
+/* Click splash pieces. */
+.fx-layer { position: fixed; inset: 0; pointer-events: none; z-index: 100; overflow: hidden; }
+.fx-ring { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; border: 2px solid var(--col); animation: fx-ring .5s ease-out forwards; }
+.fx-ring.big { animation-duration: .7s; border-width: 3px; }
+@keyframes fx-ring { from { opacity: .9; transform: scale(.4); } to { opacity: 0; transform: scale(7); } }
+.fx-ring.big { animation-name: fx-ring-big; }
+@keyframes fx-ring-big { from { opacity: .9; transform: scale(.4); } to { opacity: 0; transform: scale(13); } }
+.fx-drop { position: absolute; border-radius: 50%; background: var(--col); box-shadow: 0 0 8px var(--col); translate: -50% -50%; animation: fx-drop .6s cubic-bezier(.15, .7, .3, 1) forwards; }
+@keyframes fx-drop { 0% { transform: translate(0, 0) scale(1); opacity: 1; } 70% { opacity: 1; } 100% { transform: translate(var(--dx), calc(var(--dy) + 14px)) scale(.2); opacity: 0; } }
+
+/* Bubble tooltip. */
+.fx-bubble {
+  position: fixed; z-index: 110; max-width: 260px; padding: 7px 11px; border-radius: 14px; pointer-events: none;
+  font-size: 12px; line-height: 1.4; color: #fff;
+  background: color-mix(in srgb, var(--col, var(--cyan)) 18%, #10131f);
+  border: 1px solid color-mix(in srgb, var(--col, var(--cyan)) 70%, transparent);
+  box-shadow: 0 8px 26px -6px color-mix(in srgb, var(--col, var(--cyan)) 45%, transparent), 0 4px 14px rgba(0, 0, 0, .5);
+  opacity: 0; transform: scale(.6) translateY(6px); transform-origin: var(--arrow, 50%) 100%;
+  transition: opacity .15s ease, transform .3s var(--spring);
+}
+.fx-bubble.below { transform-origin: var(--arrow, 50%) 0; transform: scale(.6) translateY(-6px); }
+.fx-bubble.show { opacity: 1; transform: none; }
+.fx-bubble::after {
+  content: ''; position: absolute; left: var(--arrow, 50%); bottom: -5px; width: 9px; height: 9px; margin-left: -5px; transform: rotate(45deg);
+  background: inherit; border-right: 1px solid color-mix(in srgb, var(--col, var(--cyan)) 70%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--col, var(--cyan)) 70%, transparent);
+}
+.fx-bubble.below::after { bottom: auto; top: -5px; transform: rotate(225deg); }
+
+/* Respect "reduce motion". */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

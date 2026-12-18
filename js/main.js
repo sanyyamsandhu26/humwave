@@ -2,6 +2,7 @@
 import { CATEGORIES, instrumentById, instrumentsInCategory, parseSoundWords } from './data/instruments.js';
 import { GENRES, GENRE_GROUPS, genreById } from './data/genres.js';
 import { NOTE_NAMES, SCALES, SCALE_LABELS, detectKey, isMinorish, midiToName, snapToScale, mod } from './theory.js';
+import { celebrate } from './fx.js';
 import { DEFAULT_SOUND } from './audio/fxchain.js';
 import { player } from './audio/player.js';
 import { midiOut } from './audio/midiout.js';
@@ -494,6 +495,7 @@ function keepOption(idx) {
   renderStems();
   markSteps();
   toast(`Added "${o.title}" (${i.name}) to your stems.`);
+  requestAnimationFrame(() => celebrate(document.querySelector("#stems .stem:last-child")));
 }
 
 // ---------------- Step 4: stems ----------------
@@ -642,6 +644,7 @@ async function buildFromPrompt(text, { again = false } = {}) {
     $('promptResult').hidden = false;
     save(); renderAll();
     toast('Done. Press Play song (or Space) to hear it.');
+    setTimeout(() => celebrate($('songBuild')), 50);
     $('panel4').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
     console.error(e);
