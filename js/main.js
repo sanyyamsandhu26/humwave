@@ -552,11 +552,15 @@ async function previewOption(idx) {
   const o = rt.options[idx];
   rt.playingOpt = idx;
   renderOptions();
+  try { window.Tone.start(); } catch (e) { /* below */ }
+  const slow = setTimeout(() => toast("Loading the instrument sounds (first time only)…"), 900);
   try {
     await player.preview({ phrase: o.phrase, inst: inst(), sound: currentSound(), project: state.project, stems: state.withSong ? state.stems : [], withSong: state.withSong, genreId: state.genreId, seed: rt.seed });
+    clearTimeout(slow);
     rt.playingOpt = idx;
     renderOptions();
   } catch (e) {
+    clearTimeout(slow);
     rt.playingOpt = -1;
     renderOptions();
     toast(e.message || 'Could not play the preview', true);
@@ -672,17 +676,39 @@ function deleteStem(idx) {
 
 async function playStem(s) {
   if (rt.playingStem === s.id) { await player.stop(); return; }
+  try { window.Tone.start(); } catch (e) { /* below */ }
+  const slow = setTimeout(() => toast("Loading the instrument sounds (first time only)…"), 900);
   await player.preview({ phrase: s.phrase, inst: instrumentById(s.instrumentId), sound: s.sound, project: state.project, stems: [], withSong: false, genreId: s.genreId, seed: s.seed });
+  clearTimeout(slow);
   rt.playingStem = s.id;
   renderStems();
 }
 
+// The first play downloads every instrument's samples, which can take a while on a slow connection.
+// Show that it's loading, ignore extra presses meanwhile, and wake the audio inside the click itself
+// (iPhone and some browsers only allow sound to start from a direct tap).
+let songLoading = false;
 async function toggleSong() {
+  if (songLoading) { toast('Still loading the sounds, one moment…'); return; }
   if (player.mode === 'song') { await player.stop(); return; }
   if (!state.stems.length) { toast('Keep at least one idea as a stem first.'); return; }
+  try { window.Tone.start(); } catch (e) { /* started below */ }
+  const b = $('playSong');
+  songLoading = true;
+  b.classList.add('loading');
+  b.textContent = '⏳ Loading…';
+  const slow = setTimeout(() => toast('Loading the instrument sounds. The first time can take a few seconds; after that it\'s instant.', false, 6000), 900);
   try {
     await player.playSong(state.project, state.stems);
-  } catch (e) { toast(e.message || 'Could not play the song', true); }
+    if (window.Tone.getContext().state !== 'running') toast('The browser blocked the sound. Click anywhere on the page, then press Play again.', true, 7000);
+  } catch (e) {
+    toast(e.message || 'Could not play the song', true);
+  } finally {
+    clearTimeout(slow);
+    songLoading = false;
+    b.classList.remove('loading');
+    if (player.mode !== 'song') b.textContent = '▶ Play song';
+  }
 }
 
 let restartTimer;
@@ -1068,7 +1094,7 @@ function wire() {
   player.onstate = (mode) => {
     const b = $('playSong');
     b.classList.toggle('playing', mode === 'song');
-    b.textContent = mode === 'song' ? '■ Stop' : '▶ Play song';
+    b.textContent = mode === 'song' ? '■ Stop' : (songLoading ? '⏳ Loading…' : '▶ Play song');
     if (mode !== 'preview') {
       if (rt.playingOpt !== -1) { rt.playingOpt = -1; renderOptions(); }
       if (rt.playingStem) { rt.playingStem = null; renderStems(); }

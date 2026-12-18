@@ -367,3 +367,5 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.6); box-shad
 .ver-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ver-label { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ver-meta { font-size: 11px; color: var(--muted); }
+.btn-play.loading { color: var(--amber); border-color: var(--amber); animation: fx-breathe-amber 1s ease-in-out infinite; }
+@keyframes fx-breathe-amber { 50% { box-shadow: 0 0 18px rgba(255, 179, 92, .55); } }
