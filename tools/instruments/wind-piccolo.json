@@ -1,0 +1,3 @@
+{ "name": "wind-piccolo", "mono": true, "groups": [
+ { "dir": "Woodwinds/Piccolo/Sus", "art": "long", "octave": 1, "maxSeconds": 4 },
+ { "dir": "Woodwinds/Piccolo/Stac", "art": "short", "octave": 1, "maxSeconds": 1, "rrMax": 2 } ] }

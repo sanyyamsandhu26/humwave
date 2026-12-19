@@ -1,0 +1,4 @@
+{ "name": "strings-pizz", "mono": false, "groups": [
+ { "dir": "Strings/Cello Section/pizzT", "octave": 1, "maxSeconds": 1.8, "rrMax": 2, "keyMax": 54 },
+ { "dir": "Strings/Viola Section/pizz", "octave": 1, "maxSeconds": 1.8, "rrMax": 2, "keyMin": 55, "keyMax": 63 },
+ { "dir": "Strings/Violin Section/Pizz", "octave": 1, "maxSeconds": 1.8, "rrMax": 2, "keyMin": 64 } ] }

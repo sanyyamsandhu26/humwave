@@ -1,0 +1,3 @@
+{ "name": "strings-violin", "mono": false, "groups": [
+ { "dir": "Strings/Solo Violin/Arco Vib", "art": "long", "octave": 1, "maxSeconds": 5 },
+ { "dir": "Strings/Solo Violin/spic", "art": "short", "octave": 1, "maxSeconds": 1.2, "rrMax": 2 } ] }

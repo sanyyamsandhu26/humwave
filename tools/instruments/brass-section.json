@@ -1,0 +1,6 @@
+{ "name": "brass-section", "mono": true, "groups": [
+ { "dir": "Brass/Tenor Trombone/sus", "art": "long", "octave": 1, "maxSeconds": 4, "keyMax": 57, "amp": 4 },
+ { "dir": "Brass/Trumpet/sus", "art": "long", "octave": 1, "maxSeconds": 4, "keyMin": 58 },
+ { "dir": "Brass/Tenor Trombone/stac", "art": "short", "octave": 1, "maxSeconds": 1, "rrMax": 2, "keyMax": 57, "amp": 4 },
+ { "dir": "Brass/Trumpet/stac", "art": "short", "octave": 1, "maxSeconds": 1, "rrMax": 2, "keyMin": 58 } ],
+ "shareWith": ["brass-trumpet", "brass-trombone"] }

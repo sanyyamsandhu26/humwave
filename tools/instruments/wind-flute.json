@@ -1,0 +1,3 @@
+{ "name": "wind-flute", "mono": true, "groups": [
+ { "dir": "Woodwinds/Flute/susvib", "art": "long", "octave": 1, "maxSeconds": 4 },
+ { "dir": "Woodwinds/Flute/stac", "art": "short", "octave": 1, "maxSeconds": 1, "rrMax": 2 } ] }

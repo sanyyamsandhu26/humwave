@@ -1,0 +1,2 @@
+{ "name": "bass-upright", "mono": true, "groups": [
+ { "dir": "pizz", "maxSeconds": 3.5, "rrMax": 3 } ] }

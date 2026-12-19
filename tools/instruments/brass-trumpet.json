@@ -1,0 +1,3 @@
+{ "name": "brass-trumpet", "mono": true, "groups": [
+ { "dir": "Brass/Trumpet/sus", "art": "long", "octave": 1, "maxSeconds": 4 },
+ { "dir": "Brass/Trumpet/stac", "art": "short", "octave": 1, "maxSeconds": 1, "rrMax": 2 } ] }

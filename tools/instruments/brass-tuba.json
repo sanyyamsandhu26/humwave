@@ -1,0 +1,3 @@
+{ "name": "brass-tuba", "mono": true, "groups": [
+ { "dir": "Brass/Tuba/sus", "art": "long", "octave": 1, "maxSeconds": 4 },
+ { "dir": "Brass/Tuba/stac", "art": "short", "octave": 1, "maxSeconds": 1, "rrMax": 2 } ] }

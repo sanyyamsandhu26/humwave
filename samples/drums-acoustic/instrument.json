@@ -1,0 +1,2 @@
+{ "title": "Acoustic jazz kit, mid mic (Virtuosity Drums)", "license": "CC0 1.0", "source": "https://github.com/sfzinstruments/virtuosity_drums",
+  "gain": 2.8, "velCurve": 1.3, "release": 0.05, "oneShot": true, "exact": true, "overlap": true, "velJitter": 6, "polyphony": 48, "chokes": { "42": [46], "44": [46] } }

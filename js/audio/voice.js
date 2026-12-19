@@ -25,7 +25,7 @@ export class Voice {
       const data = await loadSampleSet(src.dir);
       if (this.disposed) return;
       const s = new DeepSampler(data, this.fx.input, { mute: this.inst.mute });
-      this.complete = data.complete;
+      this.complete = Promise.all([data.complete, this.fx.cabReady]);
       this.src = s;
     } else if (src.type === 'sf') {
       const buffers = await loadSoundfont(src, this.inst.range);
@@ -44,6 +44,7 @@ export class Voice {
       this.src = s;
     } else if (src.type === 'kit') {
       const k = createKit(src.kit);
+      this.complete = k.complete || Promise.resolve();
       k.node.connect(this.fx.input);
       this.src = k;
     } else if (src.type === 'sfx') {

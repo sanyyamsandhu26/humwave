@@ -1,0 +1,1 @@
+{ "name": "harp", "mono": false, "groups": [ { "dir": "Strings/Harp", "maxSeconds": 4 } ] }

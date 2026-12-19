@@ -1,0 +1,3 @@
+{ "name": "strings-contrabass", "mono": true, "groups": [
+ { "dir": "Strings/Solo Contrabass/SusVib", "art": "long", "octave": 1, "maxSeconds": 5 },
+ { "dir": "Strings/Solo Contrabass/Spic", "art": "short", "octave": 1, "maxSeconds": 1.2, "rrMax": 2 } ] }

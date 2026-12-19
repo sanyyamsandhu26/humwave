@@ -1,0 +1,4 @@
+{ "name": "strings-tremolo", "mono": false, "groups": [
+ { "dir": "Strings/Cello Section/trem", "octave": 1, "maxSeconds": 5, "keyMax": 54 },
+ { "dir": "Strings/Viola Section/trem", "octave": 1, "maxSeconds": 5, "keyMin": 55, "keyMax": 63 },
+ { "dir": "Strings/Violin Section/Trem", "octave": 1, "maxSeconds": 5, "keyMin": 64 } ] }

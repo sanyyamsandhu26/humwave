@@ -1,0 +1,17 @@
+{ "name": "drums-acoustic", "mono": false,
+  "groups": [
+    { "dir": "kick",  "match": "_snon_", "note": 36, "lo": 35, "hi": 36, "maxSeconds": 1.4 },
+    { "dir": "snare", "match": "_center_", "note": 38, "lo": 38, "hi": 38, "maxSeconds": 1.4, "rrMax": 3 },
+    { "dir": "snare", "match": "_rimshot_", "note": 40, "lo": 40, "hi": 40, "maxSeconds": 1.6 },
+    { "dir": "snare", "match": "_crossstick_", "note": 37, "lo": 37, "hi": 37, "maxSeconds": 0.7 },
+    { "dir": "hh", "match": "_closed_", "note": 42, "lo": 42, "hi": 42, "maxSeconds": 0.7 },
+    { "dir": "hh", "match": "_pedal_", "note": 44, "lo": 44, "hi": 44, "maxSeconds": 0.7 },
+    { "dir": "hh", "match": "_open_", "note": 46, "lo": 46, "hi": 46, "maxSeconds": 2.5 },
+    { "dir": "crash", "match": "_crash_crash_", "note": 49, "lo": 49, "hi": 49, "maxSeconds": 4 },
+    { "dir": "crash", "match": "_crash_crash_", "note": 57, "lo": 57, "hi": 57, "maxSeconds": 4 },
+    { "dir": "ride", "match": "_ride_ride_", "note": 51, "lo": 51, "hi": 51, "maxSeconds": 3 },
+    { "dir": "ride", "match": "_ride_ride_", "note": 59, "lo": 59, "hi": 59, "maxSeconds": 3 },
+    { "dir": "ride", "match": "_bell_", "note": 53, "lo": 53, "hi": 53, "maxSeconds": 3 },
+    { "dir": "ltom", "match": "_center_", "note": 43, "lo": 41, "hi": 45, "maxSeconds": 2 },
+    { "dir": "htom", "match": "_center_", "note": 48, "lo": 47, "hi": 50, "maxSeconds": 2 }
+  ] }

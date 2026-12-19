@@ -1,0 +1,3 @@
+{ "name": "brass-horn", "mono": true, "groups": [
+ { "dir": "Brass/F Horn/sus", "art": "long", "octave": 1, "maxSeconds": 4 },
+ { "dir": "Brass/F Horn/stac", "art": "short", "octave": 1, "maxSeconds": 1, "rrMax": 2 } ] }

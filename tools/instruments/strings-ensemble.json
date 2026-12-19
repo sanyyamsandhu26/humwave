@@ -1,0 +1,8 @@
+{ "name": "strings-ensemble", "mono": false, "groups": [
+ { "dir": "Strings/Cello Section/susvib", "art": "long", "octave": 1, "maxSeconds": 5, "keyMax": 54 },
+ { "dir": "Strings/Viola Section/susvib", "art": "long", "octave": 1, "maxSeconds": 5, "keyMin": 55, "keyMax": 63 },
+ { "dir": "Strings/Violin Section/susVib", "art": "long", "octave": 1, "maxSeconds": 5, "keyMin": 64 },
+ { "dir": "Strings/Cello Section/spic", "art": "short", "octave": 1, "maxSeconds": 1.2, "rrMax": 2, "keyMax": 54 },
+ { "dir": "Strings/Viola Section/spic", "art": "short", "octave": 1, "maxSeconds": 1.2, "rrMax": 2, "keyMin": 55, "keyMax": 63 },
+ { "dir": "Strings/Violin Section/Spic", "art": "short", "octave": 1, "maxSeconds": 1.2, "rrMax": 2, "keyMin": 64 } ],
+ "shareWith": ["strings-cello", "strings-viola"] }

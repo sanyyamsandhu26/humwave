@@ -5,6 +5,30 @@
 
 export const DEFAULT_SOUND = { grit: 0, wah: 0, chorus: 0, phaser: 0, lofi: 0, bright: 0.6, energy: 0.5, delay: 0, space: 0.3, humanize: 0.3, volume: 0.8 };
 
+// Real guitar speaker cabinets (CC0 impulse responses from Freesound, see CREDITS.md), loaded once and shared.
+// Clean guitars get the warm "godmode" mix, driven ones the balanced "even" V30, high gain the tight "brutal" V30.
+const CABS = {};
+// A convolver needs its impulse at the context's own sample rate, and exports render at a different rate than
+// live playback, so each cabinet is decoded once per rate (decodeAudioData resamples to the context).
+const CAB_FILES = {};
+export function loadCab(name) {
+  const ctx = window.Tone.getContext().rawContext;
+  const key = `${name}@${ctx.sampleRate}`;
+  if (!CABS[key]) {
+    if (!CAB_FILES[name]) {
+      CAB_FILES[name] = fetch(`samples/cabs/${name}.flac`)
+        .then((r) => { if (!r.ok) throw new Error(`cab ${name}: ${r.status}`); return r.arrayBuffer(); });
+    }
+    CABS[key] = CAB_FILES[name]
+      .then((b) => ctx.decodeAudioData(b.slice(0)))
+      .catch((e) => { console.warn(e); delete CABS[key]; delete CAB_FILES[name]; return null; });
+  }
+  return CABS[key];
+}
+// Level of the recorded cabinet against the stand-in filters (measured so switching does not jump in volume).
+const CAB_LEVEL = { godmode: 2.45, even: 2.75, brutal: 3.4 };
+const cabFor = (grit) => (grit < 0.15 ? "godmode" : grit < 0.55 ? "even" : "brutal");
+
 export class FxChain {
   // opts.amp: this is a real guitar recorded straight in, so it goes through a guitar amp and speaker cabinet
   // (always, even clean, like a real rig); everything else skips the cabinet.
@@ -28,6 +52,21 @@ export class FxChain {
     this.cabThump = new T.Filter({ type: "peaking", frequency: 115, Q: 1.2, gain: 0 });
     this.cabBox = new T.Filter({ type: "peaking", frequency: 420, Q: 1, gain: 0 });
     this.cabPresence = new T.Filter({ type: "peaking", frequency: 2300, Q: 1, gain: 0 });
+    // Real cabinet: the filters above are the stand-in until (or if) the recorded cabinet loads.
+    this.cabIn = new T.Gain(1);
+    this.cabSim = new T.Gain(1);
+    this.cabReal = new T.Gain(0);
+    this.cabOut = new T.Gain(1);
+    this.cabReady = Promise.resolve();
+    if (this.amp) {
+      this.cab = new T.Convolver({ normalize: true });
+      this.cabIn.connect(this.cabSim);
+      this.cabIn.connect(this.cab);
+      // A gentle top-end trim after the cabinet that closes a little as Grit rises (high gain fizz lives up there).
+      this.cabTop = new T.Filter({ type: "lowpass", frequency: 9000, Q: 0.5 });
+      this.cab.chain(this.cabTop, this.cabReal);
+      this.cabReal.connect(this.cabOut);
+    }
     // Level match: distortion makes things much louder; turn it back down so Grit changes tone, not volume.
     this.driveTrim = new T.Gain(1);
     this.chorus = new T.Chorus({ frequency: 1.5, delayTime: 3.5, depth: 0.7, wet: 0 }).start();
@@ -40,7 +79,10 @@ export class FxChain {
     this.verb = new T.Reverb({ decay: 2.5, preDelay: 0.02, wet: 0.15 });
     this.out = new T.Volume(0);
     this.output = this.out;
-    this.input.chain(this.wah, this.preTight, this.preMid, this.drive, this.driveTone, this.cabLow, this.cabThump, this.cabBox, this.cabPresence, this.body, this.driveTrim, this.chorus, this.phaser, this.wobble, this.lowCut, this.tone, this.comp, this.echo, this.verb, this.out);
+    this.input.chain(this.wah, this.preTight, this.preMid, this.drive, this.cabIn);
+    if (this.amp) this.cabSim.chain(this.driveTone, this.cabLow, this.cabThump, this.cabBox, this.cabPresence, this.cabOut);
+    else this.cabIn.chain(this.driveTone, this.cabLow, this.cabThump, this.cabBox, this.cabPresence, this.cabOut);
+    this.cabOut.chain(this.body, this.driveTrim, this.chorus, this.phaser, this.wobble, this.lowCut, this.tone, this.comp, this.echo, this.verb, this.out);
     this.ready = this.verb.ready || Promise.resolve();
     this._decay = 2.5;
     this.apply(this.s, true);
@@ -53,6 +95,8 @@ export class FxChain {
     ramp(this.wah.wet, s.wah * 0.9);
     this.drive.distortion = 0.25 + s.grit * 0.75;
     ramp(this.drive.wet, Math.min(1, s.grit * 1.3));
+    if (this.amp) this._setCab(cabFor(s.grit));
+    if (this.amp) ramp(this.cabTop.frequency, 9500 - s.grit * 3500);
     if (this.amp) {
       ramp(this.preTight.frequency, 60 + s.grit * 100);
       ramp(this.preMid.gain, s.grit * 7);
@@ -88,9 +132,22 @@ export class FxChain {
     }
   }
 
+  // Swap in the recorded cabinet once it has loaded (and when Grit moves into another cabinet's range).
+  _setCab(name) {
+    if (this._cabName === name) return;
+    this._cabName = name;
+    this.cabReady = loadCab(name).then((buf) => {
+      if (!buf || this._cabName !== name || this._gone) return;
+      try { this.cab.buffer = buf; } catch (e) { console.warn("cabinet", e.message); return; } // keep the stand-in filters
+      this.cabSim.gain.value = 0;
+      this.cabReal.gain.value = CAB_LEVEL[name] ?? 2.8;
+    });
+  }
+
   dispose() {
+    this._gone = true;
     clearTimeout(this._decayTimer);
-    [this.input, this.wah, this.preTight, this.preMid, this.drive, this.driveTone, this.cabLow, this.cabThump, this.cabBox, this.cabPresence, this.body, this.driveTrim, this.chorus, this.phaser, this.wobble, this.lowCut, this.tone, this.comp, this.echo, this.verb, this.out]
+    [this.cabIn, this.cabSim, this.cabReal, this.cabOut, this.cab, this.cabTop, this.input, this.wah, this.preTight, this.preMid, this.drive, this.driveTone, this.cabLow, this.cabThump, this.cabBox, this.cabPresence, this.body, this.driveTrim, this.chorus, this.phaser, this.wobble, this.lowCut, this.tone, this.comp, this.echo, this.verb, this.out]
       .forEach((n) => { try { n.dispose(); } catch (e) { /* already gone */ } });
   }
 }

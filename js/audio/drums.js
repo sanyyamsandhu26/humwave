@@ -1,14 +1,18 @@
 // Code-made drum kits. Notes follow General MIDI drum numbers so exports open in FL Studio's FPC
 // and any other drum plugin: 36 kick, 37 rim, 38 snare, 39 clap, 42 closed hat, 46 open hat,
 // 45 low tom, 48 high tom, 49 crash, 51 ride, 54 tambourine, 56 cowbell, 63/64 congas, 70 shaker.
+// Live kits (real: ...) play a recorded acoustic drum kit (Virtuosity Drums, CC0) for every drum it has and
+// fall back to the code-made sounds for the rest (claps, shakers, cowbells...). realMap swaps hits, e.g. rock
+// snares are rimshots.
+import { loadSampleSet, DeepSampler } from "./sampler.js";
 
 const KITS = {
   '808trap': { kick: { f: 42, decay: 1.1, oct: 6, drive: 0.4 }, snare: { tone: 190, noise: 0.16, hp: 1800 }, clap: { hp: 1200, decay: 0.2 }, hat: { decay: 0.045, hp: 8000 }, openHat: { decay: 0.32 } },
-  boombap: { kick: { f: 50, decay: 0.45, oct: 4, drive: 0.25 }, snare: { tone: 180, noise: 0.22, hp: 1200 }, clap: { hp: 1000, decay: 0.18 }, hat: { decay: 0.06, hp: 6500 }, openHat: { decay: 0.25 }, lofi: 0.3 },
+  boombap: { kick: { f: 50, decay: 0.45, oct: 4, drive: 0.25 }, snare: { tone: 180, noise: 0.22, hp: 1200 }, clap: { hp: 1000, decay: 0.18 }, hat: { decay: 0.06, hp: 6500 }, openHat: { decay: 0.25 }, lofi: 0.3, real: "drums-acoustic" },
   909: { kick: { f: 48, decay: 0.5, oct: 5, drive: 0.3 }, snare: { tone: 200, noise: 0.18, hp: 1500 }, clap: { hp: 1100, decay: 0.22 }, hat: { decay: 0.05, hp: 9000 }, openHat: { decay: 0.35 } },
-  rock: { kick: { f: 55, decay: 0.4, oct: 3.5, drive: 0.15 }, snare: { tone: 210, noise: 0.25, hp: 900 }, clap: { hp: 1000, decay: 0.2 }, hat: { decay: 0.07, hp: 6000 }, openHat: { decay: 0.4 }, roomy: true },
-  acoustic: { kick: { f: 58, decay: 0.35, oct: 3, drive: 0 }, snare: { tone: 220, noise: 0.2, hp: 1000 }, clap: { hp: 1000, decay: 0.18 }, hat: { decay: 0.06, hp: 7000 }, openHat: { decay: 0.35 }, soft: true },
-  lofi: { kick: { f: 52, decay: 0.4, oct: 3.5, drive: 0.1 }, snare: { tone: 190, noise: 0.18, hp: 900 }, clap: { hp: 900, decay: 0.16 }, hat: { decay: 0.05, hp: 5000 }, openHat: { decay: 0.22 }, lofi: 0.6, soft: true },
+  rock: { kick: { f: 55, decay: 0.4, oct: 3.5, drive: 0.15 }, snare: { tone: 210, noise: 0.25, hp: 900 }, clap: { hp: 1000, decay: 0.2 }, hat: { decay: 0.07, hp: 6000 }, openHat: { decay: 0.4 }, roomy: true, real: "drums-acoustic", realMap: { 38: 40 } },
+  acoustic: { kick: { f: 58, decay: 0.35, oct: 3, drive: 0 }, snare: { tone: 220, noise: 0.2, hp: 1000 }, clap: { hp: 1000, decay: 0.18 }, hat: { decay: 0.06, hp: 7000 }, openHat: { decay: 0.35 }, soft: true, real: "drums-acoustic" },
+  lofi: { kick: { f: 52, decay: 0.4, oct: 3.5, drive: 0.1 }, snare: { tone: 190, noise: 0.18, hp: 900 }, clap: { hp: 900, decay: 0.16 }, hat: { decay: 0.05, hp: 5000 }, openHat: { decay: 0.22 }, lofi: 0.6, soft: true, real: "drums-acoustic" },
   rnb: { kick: { f: 46, decay: 0.6, oct: 5, drive: 0.15 }, snare: { tone: 240, noise: 0.1, hp: 2500 }, clap: { hp: 2000, decay: 0.12, snap: true }, hat: { decay: 0.04, hp: 9000 }, openHat: { decay: 0.25 } },
   dnb: { kick: { f: 55, decay: 0.3, oct: 4, drive: 0.25 }, snare: { tone: 230, noise: 0.15, hp: 1800 }, clap: { hp: 1300, decay: 0.15 }, hat: { decay: 0.035, hp: 9000 }, openHat: { decay: 0.2 } },
   pop: { kick: { f: 50, decay: 0.45, oct: 5, drive: 0.2 }, snare: { tone: 210, noise: 0.17, hp: 1600 }, clap: { hp: 1300, decay: 0.2 }, hat: { decay: 0.045, hp: 9000 }, openHat: { decay: 0.3 } },
@@ -76,8 +80,18 @@ export function createKit(kitId) {
   const tamb = mk(new T.NoiseSynth({ noise: { type: 'white' }, envelope: { attack: 0.001, decay: 0.12, sustain: 0, release: 0.05 }, volume: -14 }));
   tamb.chain(tambHp, bus);
 
+  // Recorded kit (loads in the background; the code-made kit plays until it is ready).
+  let real = null;
+  let complete = Promise.resolve();
+  if (cfg.real) {
+    complete = loadSampleSet(cfg.real)
+      .then((data) => { real = new DeepSampler(data, bus); return data.complete; })
+      .catch((e) => console.warn(e));
+  }
+
   function play(m, time, dur, vel) {
     const v = Math.max(0.05, Math.min(1, vel));
+    if (real && real.play(cfg.realMap?.[m] ?? m, time, dur, v) !== false) return;
     switch (m) {
       case 35: case 36: kick.triggerAttackRelease(cfg.kick.f, 0.5, safe('k', time), v); break;
       case 38: case 40: {
@@ -114,7 +128,8 @@ export function createKit(kitId) {
     node: out,
     lofi: cfg.lofi || 0,
     play,
+    complete,
     releaseAll() {},
-    dispose() { nodes.forEach((n) => { try { n.dispose(); } catch (e) { /* gone */ } }); },
+    dispose() { if (real) real.dispose(); nodes.forEach((n) => { try { n.dispose(); } catch (e) { /* gone */ } }); },
   };
 }

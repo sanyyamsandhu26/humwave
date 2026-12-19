@@ -57,7 +57,7 @@ export function loadSampleSet(dir, onProgress) {
     // Core: for every key range, the take-1 sample of the layer closest to a medium-loud touch.
     const core = new Set();
     const groups = new Map();
-    meta.zones.forEach((z) => { const k = `${z.lo}-${z.hi}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(z); });
+    meta.zones.forEach((z) => { const k = `${z.lo}-${z.hi}-${z.art || ""}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(z); });
     groups.forEach((list) => {
       const best = list.slice().sort((a, b) => Math.abs((a.vl + a.vh) / 2 - 90) - Math.abs((b.vl + b.vh) / 2 - 90) || (a.rr || 0) - (b.rr || 0))[0];
       core.add(best.f);
@@ -103,7 +103,15 @@ export class DeepSampler {
     this.maxVoices = this.meta.polyphony || 32;
   }
 
-  _pick(list, m, vel127) {
+  _pick(list, m, vel127, art) {
+    // Articulation: short notes use the short recordings (staccato, spiccato, pizz), long notes the sustains.
+    if (art && list.some((z) => z.art)) {
+      const same = list.filter((z) => (z.art || "long") === art);
+      if (same.some((z) => m >= z.lo && m <= z.hi)) list = same;
+      else { const longs = list.filter((z) => (z.art || "long") === "long"); if (longs.length) list = longs; }
+    }
+    // Drum kits only play what they really have (no stretching a snare into a tom).
+    if (this.meta.exact && !list.some((z) => m >= z.lo && m <= z.hi)) return null;
     // Nearest recorded pitch that covers this loudness; prefer exact key-range matches.
     let cands = list.filter((z) => m >= z.lo && m <= z.hi && vel127 >= z.vl && vel127 <= z.vh);
     if (!cands.length) cands = list.filter((z) => m >= z.lo && m <= z.hi);
@@ -127,17 +135,24 @@ export class DeepSampler {
   play(m, time, dur, vel = 0.8, opts = {}) {
     const ctx = this.ctx;
     const meta = this.meta;
-    const v127 = Math.max(1, Math.min(127, Math.round(vel * 127)));
-    const z = this._pick(this.data.zones, m, v127);
-    if (!z) return;
+    // Drums: a drummer never hits twice exactly alike, so the touch varies a little on every hit.
+    const jit = meta.velJitter ? (Math.random() * 2 - 1) * meta.velJitter : 0;
+    const v127 = Math.max(1, Math.min(127, Math.round(vel * 127 + jit)));
     time = Math.max(time, ctx.currentTime);
     dur = Math.max(0.03, dur);
+    const art = dur < (meta.shortBelow ?? 0.3) ? "short" : "long";
+    const z = this._pick(this.data.zones, m, v127, art);
+    if (!z) return false;
+    // One-shot instruments (drums): every hit rings out naturally, whatever the written length.
+    if (meta.oneShot) dur = Math.max(dur, z.buf.duration);
+    // Chokes: a closed hi-hat silences a ringing open one, like a real foot on the pedal.
+    (meta.chokes?.[m] || []).forEach((c) => { const v = this.ringing.get(c); if (v) this._stop(v, time, 0.03); });
     const mute = this.opts.mute || opts.mute;
     if (mute) dur = Math.min(dur, 0.4); // a palm-muted string dies quickly
 
     // A string can only ring once: cut the same pitch if it is still sounding.
     const old = this.ringing.get(m);
-    if (old) this._stop(old, time, 0.025);
+    if (old && !meta.overlap) this._stop(old, time, 0.025);
     if (this.voices.size >= this.maxVoices) {
       const oldest = [...this.voices].sort((a, b) => a.start - b.start)[0];
       this._stop(oldest, time, 0.03);

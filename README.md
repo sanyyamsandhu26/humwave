@@ -33,9 +33,12 @@ loaded from the web the first time you use them.
    and a riser, arranged into Intro, Verse, Hook and Outro. Every result is ordinary stems you
    can change. **Try another version** re-rolls it and **Undo** takes it back out.
 1. **Sound**: pick a category (Drums, Bass, Guitar…) and an instrument. Press ▶ to hear it.
-   Instruments marked *real samples* are recordings of real instruments. The guitars, grand piano
-   and Rhodes are marked *studio recorded*: deep recordings with several touch levels and takes per
-   note, string and key noises, real bends, slides and vibrato, and a guitar amp and speaker cabinet.
+   Instruments marked *real samples* are recordings of real instruments. Those marked *studio recorded*
+   (guitars, grand piano, Rhodes, electric and upright basses, the orchestra's strings, brass and
+   woodwinds, harp) are deep recordings with several touch levels and takes per note, string and key
+   noises, and real bends, slides and vibrato. Orchestra instruments switch to their short bowed or
+   tongued recordings for short notes. Electric guitars play through an amp and a real recorded speaker
+   cabinet, and the acoustic, rock, boom bap and lo-fi kits are a real recorded drum kit.
    Hum softly and they play softly (and darker); scoop up into a note or wobble on it and the guitar
    bends or adds vibrato. See CREDITS.md for where each recording comes from.
 2. **Style**: pick a genre (55 styles from trap to bossa nova). Type how you want it to sound,
