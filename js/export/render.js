@@ -9,6 +9,7 @@ export async function renderStems(project, stems, { song = true, tail = 3, trim 
   const beats = song ? songBeats(project) : Math.max(...stems.map((s) => s.phrase.bars * 4));
   const spb = 60 / project.bpm;
   const duration = beats * spb + tail;
+  const voices = [];
   const buffer = await T.Offline(async (ctx) => {
     const tr = ctx.transport || T.getContext().transport;
     tr.bpm.value = project.bpm;
@@ -17,6 +18,7 @@ export async function renderStems(project, stems, { song = true, tail = 3, trim 
     const list = song ? audibleStems(project, stems) : stems;
     for (const s of list) {
       const voice = new Voice(instrumentById(s.instrumentId), s.sound, master.input);
+      voices.push(voice);
       await voice.ready;
       await voice.complete; // every loudness layer and take, not just the quick-start core
       const evs = stemEvents(s, project, { song, loopBeats: beats });
@@ -25,7 +27,10 @@ export async function renderStems(project, stems, { song = true, tail = 3, trim 
       });
     }
     tr.start(0);
-  }, duration, 2, 44100);
+  }, duration, 2, 44100).finally(() => {
+    // Export voices are done: let their samples go (otherwise they stay pinned in memory forever).
+    voices.forEach((v) => { try { v.dispose(); } catch (e) { /* offline context already closed */ } });
+  });
   let out = buffer.get ? buffer.get() : buffer;
   limitBuffer(out);
   if (trim) out = trimSilence(out);

@@ -5,6 +5,7 @@ import { createKit } from './drums.js';
 import { createSfx } from './sfx.js';
 import { loadSoundfont } from './soundfont.js';
 import { loadSampleSet, DeepSampler } from './sampler.js';
+import { retain, release } from './memory.js';
 
 const hz = (m) => window.Tone.Frequency(m, 'midi').toFrequency();
 
@@ -14,6 +15,7 @@ export class Voice {
     this.fx = new FxChain(settings, { amp: inst.cat === 'guitar' && inst.src.type === 'deep' && inst.src.dir === 'guitar-electric' });
     this.fx.output.connect(destination);
     this.src = null;
+    retain(inst); // its samples stay in memory while this voice exists
     this.ready = this._init();
   }
 
@@ -64,7 +66,9 @@ export class Voice {
   setSettings(s) { this.fx.apply(s); }
   releaseAll() { try { this.src && this.src.releaseAll(); } catch (e) { /* idle */ } }
   dispose() {
+    if (this.disposed) return;
     this.disposed = true;
+    release(this.inst);
     try { this.src && this.src.dispose(); } catch (e) { /* gone */ }
     this.fx.dispose();
   }

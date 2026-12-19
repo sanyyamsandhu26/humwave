@@ -20,6 +20,22 @@ export function isSampleSetLoaded(dir) {
   return !!(c && c.done);
 }
 
+// Instrument folders currently held in memory (loaded or still loading).
+export function sampleSetsLoaded() {
+  return [...cache.keys()];
+}
+
+// Lets go of an instrument's decoded audio (js/audio/memory.js decides when). Voices already playing it
+// keep their own reference, so nothing cuts out; the memory is freed once they are gone too. Layers
+// still loading in the background stop loading. Returns true if something was released.
+export function releaseSampleSet(dir) {
+  const c = cache.get(dir);
+  if (!c) return false;
+  c.cancelled = true;
+  cache.delete(dir);
+  return true;
+}
+
 async function decode(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Missing sound file ${url.split('/').pop()} (${res.status})`);
@@ -69,6 +85,7 @@ export function loadSampleSet(dir, onProgress) {
       data.releases = attach(meta.releases);
     };
     const grab = async (f) => {
+      if (entry.cancelled) return; // released while still loading: don't fill memory nobody wants
       try { buffers.set(f, await decode(base + f)); } catch (e) { console.warn(e.message); }
       loaded++;
       onProgress && onProgress(loaded / files.length);
