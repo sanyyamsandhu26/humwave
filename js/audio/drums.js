@@ -23,6 +23,11 @@ const KITS = {
   none: null,
 };
 
+// The recorded sample set a kit plays (js/audio/memory.js keeps it loaded while the kit is in use), or null.
+export function kitSampleDir(kitId) {
+  return (KITS[kitId] || KITS["808trap"])?.real || null;
+}
+
 export function createKit(kitId) {
   const T = window.Tone;
   const cfg = KITS[kitId] || KITS['808trap'];

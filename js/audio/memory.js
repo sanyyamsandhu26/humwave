@@ -10,15 +10,17 @@
 // an instrument back only costs the decode, not a download.
 import { sampleSetsLoaded, releaseSampleSet } from './sampler.js';
 import { soundfontsLoaded, releaseSoundfont, soundfontKey } from './soundfont.js';
+import { kitSampleDir } from './drums.js';
 
 const live = new Map(); // memory key -> number of Voices using it right now
 
-// The cache key an instrument's samples live under, or null if it has no samples (synths, kits).
+// The cache key an instrument's samples live under, or null if it has no samples (synths, electronic kits).
 export function memoryKey(inst) {
   const src = inst && inst.src;
   if (!src) return null;
   if (src.type === 'deep') return `deep:${src.dir}`;
   if (src.type === 'sf') return `sf:${soundfontKey(src)}`;
+  if (src.type === 'kit') { const dir = kitSampleDir(src.kit); return dir ? `deep:${dir}` : null; } // live kits play recorded drums
   return null;
 }
 
