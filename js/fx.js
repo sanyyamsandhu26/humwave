@@ -237,3 +237,58 @@ window.addEventListener('pointermove', (e) => {
     ptrQueued = false;
   });
 }, { passive: true });
+
+// ---------- Record orb: rays that dance with your voice, a thump on every count-in beat ----------
+// Reads only what the page already shows (the level meter width, the button's state classes and label),
+// so the recording logic stays untouched.
+(function recordOrb() {
+  const btn = document.getElementById('recBtn');
+  const rays = btn && btn.querySelector('.rec-rays');
+  const label = document.getElementById('recLabel');
+  const meter = document.getElementById('meterFill');
+  if (!btn || !rays || !label) return;
+  const N = 24;
+  const ray = [];
+  for (let i = 0; i < N; i++) {
+    const r = document.createElement('i');
+    r.style.setProperty('--a', `${(i / N) * 360}deg`);
+    r.style.setProperty('--ray', PALETTE[i % 4 === 0 ? 3 : i % 3 === 0 ? 1 : 2]);
+    rays.appendChild(r);
+    ray.push({ el: r, s: 0.12, ph: Math.random() * 6.28, sp: 4 + Math.random() * 6 });
+  }
+  let running = false, mic = 0;
+  function frame(t) {
+    if (!btn.classList.contains('recording')) { running = false; btn.style.setProperty('--mic', '0'); return; }
+    const w = meter ? parseFloat(meter.style.width) || 0 : 0;
+    const target = Math.min(1, w / 100);
+    mic += (target - mic) * (target > mic ? 0.55 : 0.12);
+    btn.style.setProperty('--mic', mic.toFixed(3));
+    const sec = t / 1000;
+    for (const r of ray) {
+      const wob = 0.55 + 0.45 * Math.sin(sec * r.sp + r.ph);
+      const goal = 0.12 + mic * (0.4 + 0.9 * wob);
+      r.s += (goal - r.s) * 0.35;
+      r.el.style.setProperty('--s', r.s.toFixed(3));
+    }
+    requestAnimationFrame(frame);
+  }
+  function sync() {
+    const idle = label.textContent.trim() === 'Record';
+    btn.classList.toggle('analyzing', !idle && !btn.classList.contains('armed') && !btn.classList.contains('recording'));
+    if (btn.classList.contains('recording') && !running && !reduce.matches) { running = true; requestAnimationFrame(frame); }
+  }
+  new MutationObserver(sync).observe(btn, { attributes: true, attributeFilter: ['class'] });
+  // Each new number on the label is a beat: thump the orb (count-in and the beats left while recording).
+  let last = label.textContent;
+  new MutationObserver(() => {
+    const now = label.textContent;
+    if (now === last) return;
+    last = now;
+    sync();
+    if (reduce.matches || !/^\d+$/.test(now.trim())) return;
+    btn.classList.remove('beat');
+    void btn.offsetWidth;
+    btn.classList.add('beat');
+  }).observe(label, { childList: true, characterData: true, subtree: true });
+  btn.addEventListener('animationend', (e) => { if (e.animationName === 'rec-thump') btn.classList.remove('beat'); });
+})();

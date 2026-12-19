@@ -119,7 +119,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .slider.touched span { color: var(--cyan); }
 
 /* Step 3 */
-.capture { display: grid; grid-template-columns: 110px minmax(0, 1fr) 190px; gap: 18px; align-items: start; }
+.capture { display: grid; grid-template-columns: 160px minmax(0, 1fr) 190px; gap: 18px; align-items: start; }
 @media (max-width: 900px) { .capture { grid-template-columns: 1fr; } }
 .rec-btn { width: 100px; height: 100px; border-radius: 50%; border: 2px solid var(--pink); background: rgba(255, 79, 139, 0.06); color: var(--pink); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; transition: all .2s; }
 .rec-btn:hover { box-shadow: 0 0 24px rgba(255, 79, 139, 0.35); }
@@ -564,3 +564,86 @@ html:not(.is-playing) .live-eq i:nth-child(n) { animation-delay: calc(var(--i, 0
 @media (prefers-reduced-motion: reduce) {
   body::before, body::after, .logo, .live-eq i, .panel::before, .num { animation: none !important; }
 }
+
+/* ---------- Record orb ----------
+   The hero control of step 3, with its own life in every state:
+   idle      a glossy orb with a slow tape-reel ring and a heartbeat glow
+   hover     the reel spins up, the dot swells, a halo ripples out
+   count-in  amber: every beat (4, 3, 2, 1) thumps the orb and fires a shockwave
+   recording 24 rays around the orb dance with your voice (fx.js feeds --mic and each ray's --s)
+   listening cyan scanner sweeps while your take is analysed */
+.capture > .rec-btn { justify-self: center; margin: 14px 0; }
+.rec-btn {
+  --mic: 0;
+  overflow: visible;
+  background:
+    radial-gradient(circle at 34% 28%, rgba(255, 255, 255, .22), transparent 32%),
+    radial-gradient(circle at 50% 60%, rgba(255, 79, 139, .22), rgba(255, 79, 139, .04) 68%),
+    rgba(12, 8, 16, .9);
+  box-shadow: inset 0 -10px 22px rgba(255, 79, 139, .18), inset 0 2px 3px rgba(255, 255, 255, .12), 0 0 0 1px rgba(255, 79, 139, .15);
+  animation: rec-idle 3.2s ease-in-out infinite;
+}
+@keyframes rec-idle { 0%, 70%, 100% { box-shadow: inset 0 -10px 22px rgba(255, 79, 139, .18), inset 0 2px 3px rgba(255, 255, 255, .12), 0 0 0 1px rgba(255, 79, 139, .15); }
+  78% { box-shadow: inset 0 -10px 22px rgba(255, 79, 139, .3), inset 0 2px 3px rgba(255, 255, 255, .12), 0 0 22px rgba(255, 79, 139, .35); }
+  86% { box-shadow: inset 0 -10px 22px rgba(255, 79, 139, .22), inset 0 2px 3px rgba(255, 255, 255, .12), 0 0 8px rgba(255, 79, 139, .2); }
+  92% { box-shadow: inset 0 -10px 22px rgba(255, 79, 139, .28), inset 0 2px 3px rgba(255, 255, 255, .12), 0 0 18px rgba(255, 79, 139, .3); } }
+.rec-icon { box-shadow: 0 0 12px rgba(255, 79, 139, .8), inset 0 -3px 5px rgba(0, 0, 0, .25), inset 0 2px 3px rgba(255, 255, 255, .35); }
+#recLabel { font-weight: 600; letter-spacing: 1px; font-variant-numeric: tabular-nums; transition: font-size .2s var(--spring), color .2s; }
+
+/* Tape-reel ring: a bright arc chasing round the orb. */
+.rec-ring {
+  position: absolute; inset: -9px; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(from 0deg, transparent 0 55%, rgba(255, 79, 139, .15) 62%, var(--pink) 86%, #ffd0e0 92%, transparent 93%),
+              conic-gradient(from 180deg, transparent 0 80%, rgba(255, 179, 92, .7) 92%, transparent 93%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+          mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  animation: rec-reel 7s linear infinite; opacity: .75; transition: opacity .3s, inset .3s var(--spring);
+}
+@keyframes rec-reel { to { transform: rotate(360deg); } }
+.rec-btn:hover .rec-ring { animation-duration: 1.6s; opacity: 1; inset: -11px; }
+
+/* Voice rays, built by fx.js: each <i> sits on the rim and stretches outward with the mic level. */
+.rec-rays { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s; }
+.rec-rays i {
+  position: absolute; left: calc(50% - 1.5px); bottom: 50%; width: 3px; height: 16px; border-radius: 3px;
+  transform-origin: 50% 100%; transform: rotate(var(--a)) translateY(-56px) scaleY(var(--s, .12));
+  background: linear-gradient(to top, var(--pink), color-mix(in srgb, var(--ray, var(--amber)) 90%, white));
+  box-shadow: 0 0 6px var(--pink);
+}
+
+/* Count-in: amber, big number, a thump and a shockwave on every beat. */
+.rec-btn.armed { animation: none; border-color: var(--amber); color: var(--amber); }
+.rec-btn.armed #recLabel { font-size: 30px; line-height: 1; }
+.rec-btn.armed .rec-icon { width: 10px; height: 10px; background: var(--amber); box-shadow: 0 0 10px var(--amber); }
+.rec-btn.armed .rec-ring { animation-duration: 1.1s; filter: hue-rotate(35deg) brightness(1.3); }
+.rec-btn::before { content: ''; position: absolute; inset: -2px; border-radius: 50%; border: 3px solid var(--amber); opacity: 0; pointer-events: none; }
+.rec-btn.fx-pop { animation: fx-pop .42s var(--spring); }
+.rec-btn.beat { animation: rec-thump .32s var(--spring); }
+.rec-btn.beat::before { animation: rec-shock .6s ease-out; }
+@keyframes rec-thump { 0% { scale: 1; } 25% { scale: 1.14; } 60% { scale: .97; } 100% { scale: 1; } }
+@keyframes rec-shock { from { opacity: .95; transform: scale(1); border-width: 4px; } to { opacity: 0; transform: scale(1.9); border-width: 1px; } }
+
+/* Recording: the orb glows with the voice, rays dance, the dot becomes a stop square. */
+.rec-btn.recording { animation: none; background:
+    radial-gradient(circle at 34% 28%, rgba(255, 255, 255, .2), transparent 32%),
+    radial-gradient(circle at 50% 55%, rgba(255, 79, 139, calc(.3 + var(--mic) * .5)), rgba(255, 79, 139, .08) 70%), rgba(30, 6, 18, .95);
+  box-shadow: 0 0 calc(18px + var(--mic) * 50px) rgba(255, 79, 139, calc(.35 + var(--mic) * .5)), inset 0 -10px 22px rgba(255, 79, 139, .3); }
+.rec-btn.recording .rec-rays { opacity: 1; }
+.rec-btn.recording .rec-icon { border-radius: 5px; transform: scale(calc(.9 + var(--mic) * .7)); transition: transform .06s linear, border-radius .25s ease; }
+.rec-btn.recording #recLabel { font-size: 15px; color: #ffd0e0; }
+.rec-btn.recording .rec-ring { animation-duration: 2.4s; opacity: 1; }
+.rec-btn.recording.beat::before { border-color: var(--pink); animation-duration: .45s; }
+
+/* Listening (analysing the take): a cyan scanner sweeps the orb. */
+.rec-btn.analyzing { animation: none; border-color: var(--cyan); color: var(--cyan); background: radial-gradient(circle at 50% 55%, rgba(94, 242, 255, .14), rgba(94, 242, 255, .02) 70%), rgba(6, 14, 18, .95); }
+.rec-btn.analyzing .rec-icon { background: var(--cyan); box-shadow: 0 0 12px var(--cyan); animation: rec-listen .7s ease-in-out infinite alternate; }
+.rec-btn.analyzing .rec-ring { animation-duration: .8s; filter: hue-rotate(160deg) brightness(1.4); opacity: 1; }
+.rec-btn.analyzing #recLabel { font-size: 11px; }
+@keyframes rec-listen { from { transform: scale(.6); opacity: .6; } to { transform: scale(1.1); opacity: 1; } }
+
+/* The level meter glows with the voice too. */
+.meter { height: 6px; border-radius: 3px; background: linear-gradient(90deg, rgba(94, 242, 255, .08), rgba(255, 79, 139, .08)); box-shadow: inset 0 0 0 1px var(--line); }
+#meterFill { border-radius: 3px; background: linear-gradient(90deg, var(--cyan), var(--violet) 55%, var(--pink)); box-shadow: 0 0 10px rgba(255, 79, 139, .6); }
+
+@media (max-width: 900px) { .capture > .rec-btn { margin: 18px 0; } }
+@media (prefers-reduced-motion: reduce) { .rec-ring { animation: none; } .rec-rays { display: none; } }
