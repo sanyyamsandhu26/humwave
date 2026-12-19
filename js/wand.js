@@ -396,6 +396,111 @@ const STAB_RHYTHMS = [[0.5, 1.5, 2.5, 3.5], [0, 0.75, 1.5, 2.5, 3.25], [0, 1.5, 
 const COMP_RHYTHMS = [[0, 1.5, 3], [0.5, 2, 3.5], [0, 2.5], [1, 2.75]];
 const STRUM = [[0, 'd'], [1, 'd'], [1.5, 'u'], [2.5, 'u'], [3, 'd'], [3.5, 'u']];
 
+// ---------- Guitar strumming ----------
+// Strum patterns a rhythm player actually uses: [beat, direction, touch]. The hand keeps moving down on
+// the beat and up on the "and"; misses are simply skipped strokes.
+const STRUM_PATTERNS = [
+  [[0, 'd', 0.86], [1, 'd', 0.72], [1.5, 'u', 0.56], [2.5, 'u', 0.58], [3, 'd', 0.74], [3.5, 'u', 0.56]], // D  DU UDU (campfire)
+  [[0, 'd', 0.86], [1, 'd', 0.7], [2, 'd', 0.78], [2.5, 'u', 0.55], [3, 'd', 0.72], [3.5, 'u', 0.56]], // D D DU DU
+  [[0, 'd', 0.86], [0.5, 'u', 0.5], [1, 'd', 0.72], [1.5, 'u', 0.52], [2, 'd', 0.8], [2.5, 'u', 0.5], [3, 'd', 0.72], [3.5, 'u', 0.54]], // driving 8ths
+  [[0, 'd', 0.88], [1.5, 'u', 0.56], [2, 'd', 0.74], [2.5, 'u', 0.52], [3.5, 'u', 0.58]], // syncopated pop
+];
+const GTR_TUNING = [40, 45, 50, 55, 59, 64]; // E A D G B E
+
+// A real 6-string chord shape: root on the lowest string played, every string above it sounding, all
+// chord tones present (a 7th chord may drop its 5th), inside a 4-fret hand span with at most 4 fingers
+// (a barre counts as one). Open chords win when they exist; later chords stay close to the last shape.
+// Returns { strings: [MIDI or null per string, low E first] } or null when no shape fits.
+export function guitarVoicing(pcs, prev = null) {
+  const root = pcs[0];
+  const need = pcs.length >= 4 ? [pcs[0], pcs[1], pcs[3]] : pcs.slice(0, 3);
+  const prevAvg = prev ? avgOf(prev.strings) : 52;
+  let best = null;
+  let bestScore = Infinity;
+  for (let pos = 0; pos <= 9; pos++) {
+    const frets = (s) => {
+      const fs = [];
+      if (pcs.includes(mod(GTR_TUNING[s], 12))) fs.push(0);
+      for (let f = Math.max(1, pos); f <= pos + 3; f++) if (pcs.includes(mod(GTR_TUNING[s] + f, 12))) fs.push(f);
+      return fs;
+    };
+    for (let low = 0; low <= 2; low++) {
+      const rootFrets = frets(low).filter((f) => mod(GTR_TUNING[low] + f, 12) === root);
+      rootFrets.forEach((rf) => {
+        const walk = (s, chosen) => {
+          if (s === 6) {
+            const fretted = chosen.filter((f) => f > 0);
+            const minF = fretted.length ? Math.min(...fretted) : 0;
+            const maxF = fretted.length ? Math.max(...fretted) : 0;
+            if (maxF - minF > 3) return;
+            const atMin = fretted.filter((f) => f === minF).length;
+            // More than 4 fretted strings needs a barre: the index finger lies flat across minF from the
+            // lowest string, so nothing above it can ring open.
+            const barre = fretted.length > 4;
+            if (barre && (atMin < 2 || chosen[0] !== minF || chosen.includes(0))) return;
+            const fingers = barre ? fretted.length - (atMin - 1) : fretted.length;
+            if (fingers > 4) return;
+            const notes = chosen.map((f, k) => GTR_TUNING[low + k] + f);
+            if (new Set(notes).size < notes.length) return; // two strings on one pitch would cut each other
+            const have = notes.map((m) => mod(m, 12));
+            if (!need.every((pc) => have.includes(pc))) return;
+            const strings = [...Array(low).fill(null), ...notes];
+            let score = maxF + (barre ? 1.5 : 0); // low on the neck; a barre is more work
+            score -= chosen.filter((f) => f === 0).length * 0.6; // open strings ring and sound like a real open chord
+            score -= (6 - low) * 0.8; // fuller chords
+            if (pcs.length >= 4 && !have.includes(pcs[2])) score += 0.6;
+            score += Math.max(0, have.filter((pc) => pc === pcs[1]).length - 1) * 0.3; // doubled 3rds sound thick
+            if (maxF - minF === 3 && fretted.length > 3) score += 1.2; // a full 4-fret stretch is hard to strum cleanly
+            score += Math.abs(avgOf(strings) - prevAvg) * 0.12; // voice leading
+            if (score < bestScore) { bestScore = score; best = { strings }; }
+            return;
+          }
+          frets(s).forEach((f) => walk(s + 1, [...chosen, f]));
+        };
+        walk(low + 1, [rf]);
+      });
+    }
+  }
+  return best;
+}
+
+// Strummed guitar parts are real fretboard shapes, so they skip the octave fitting other parts get.
+const guitarFits = (inst, style) => style === 'strum' && inst.cat === 'guitar' && inst.range[0] <= 40 && inst.range[1] >= 76;
+
+function avgOf(strings) {
+  const ns = strings.filter((m) => m !== null);
+  return ns.reduce((a, b) => a + b, 0) / ns.length;
+}
+
+// One bar of strumming on a shape. A downstroke sweeps low to high across every string in about
+// 25-40 ms (harder is faster), an upstroke catches only the top 3-4 strings, quicker and lighter.
+// Each string keeps ringing until the pick hits it again, so the bass notes sustain under upstrokes.
+function strumBar(out, shape, at, pattern, bpm, r) {
+  const msToBeats = bpm / 60000;
+  const played = shape.strings.map((m, s) => ({ m, s })).filter((x) => x.m !== null);
+  const strikes = played.map(() => []);
+  pattern.forEach(([t, dir, touch]) => {
+    const vel = Math.max(0.2, Math.min(1, touch + (r.next() - 0.5) * 0.06));
+    let hit = dir === 'd' ? played.map((_, i) => i) : played.map((_, i) => i).slice(-r.int(3, 4)).reverse();
+    // A light downstroke on an offbeat often skips the lowest string.
+    if (dir === 'd' && t % 1 !== 0 && hit.length > 4) hit = hit.slice(1);
+    const sweep = (dir === 'd' ? 40 - vel * 16 : 22 - vel * 8) * (0.85 + r.next() * 0.3);
+    const gap = (sweep / Math.max(1, hit.length - 1)) * msToBeats;
+    hit.forEach((idx, k) => {
+      // The pick loses a little energy as it crosses the strings.
+      const v = vel * (1 - 0.14 * (k / Math.max(1, hit.length - 1)));
+      strikes[idx].push({ t: at + t + k * gap, v });
+    });
+  });
+  strikes.forEach((list, idx) => {
+    list.sort((a, b) => a.t - b.t);
+    list.forEach((h, j) => {
+      const end = j + 1 < list.length ? list[j + 1].t : at + 4 + 0.03;
+      out.push({ t: h.t, d: Math.max(0.08, end - h.t), m: played[idx].m, v: h.v });
+    });
+  });
+}
+
 export const CHORD_STYLES = {
   sustain: 'long held chords', stab: 'short rhythmic stabs', pulse8: 'pulsing 8th notes', arp: 'rolling arpeggio',
   jazzcomp: 'jazzy comping', skank: 'offbeat skank', strum: 'strummed', power: 'power-chord riff', shuffle: 'blues shuffle',
@@ -408,9 +513,16 @@ function chordNotes(project, genre, inst, r, bars, prog, style) {
   const sev = !!genre.sevenths && !['power', 'shuffle'].includes(style);
   const stabs = r.pick(STAB_RHYTHMS);
   const comp = r.pick(COMP_RHYTHMS);
+  const strumPat = r.pick(STRUM_PATTERNS);
+  let prevShape = null;
   for (let bar = 0; bar < bars; bar++) {
     const pcs = chordAt(project, prog, bar, sev);
     const v = voiceChord(pcs, centre, style === 'sustain' && r.chance(0.5));
+    if (style === 'strum' && inst.cat === 'guitar' && bar > 0 && bar === bars - 1 && bars > 1 && r.chance(0.5)) {
+      // Phrase ending: a big downstroke on 1 and another on 3, left to ring, like a player closing the verse.
+      const shape = guitarVoicing(pcs, prevShape);
+      if (shape) { prevShape = shape; strumBar(out, shape, bar * 4, [[0, 'd', 0.92], [2, 'd', 0.8], [3.5, 'u', 0.5]], project.bpm || 100, r); continue; }
+    }
     const at = bar * 4;
     const root = v.reduce((a, b) => Math.min(a, b));
     const rootLow = root - 12 >= inst.range[0] ? root - 12 : root;
@@ -430,12 +542,19 @@ function chordNotes(project, genre, inst, r, bars, prog, style) {
       }
       case 'jazzcomp': comp.forEach((t, i) => push(t, i === comp.length - 1 ? 0.9 : 0.6, v, 0.65)); break;
       case 'skank': [0.5, 1.5, 2.5, 3.5].forEach((t) => push(t, 0.2, v, 0.7)); break;
-      case 'strum': STRUM.forEach(([t, dir], i) => {
-        const gv = [rootLow, ...v];
-        const ordered = dir === 'd' ? gv : gv.slice().reverse();
-        const next = STRUM[i + 1] ? STRUM[i + 1][0] : 4;
-        ordered.forEach((m, k) => out.push({ t: at + t + k * 0.02, d: Math.max(0.1, next - t - k * 0.02), m, v: dir === 'd' ? 0.8 : 0.6 }));
-      }); break;
+      case 'strum': {
+        if (inst.cat === 'guitar') {
+          const shape = guitarVoicing(pcs, prevShape);
+          if (shape) { prevShape = shape; strumBar(out, shape, at, strumPat, project.bpm || 100, r); break; }
+        }
+        STRUM.forEach(([t, dir], i) => {
+          const gv = [rootLow, ...v];
+          const ordered = dir === 'd' ? gv : gv.slice().reverse();
+          const next = STRUM[i + 1] ? STRUM[i + 1][0] : 4;
+          ordered.forEach((m, k) => out.push({ t: at + t + k * 0.02, d: Math.max(0.1, next - t - k * 0.02), m, v: dir === 'd' ? 0.8 : 0.6 }));
+        });
+        break;
+      }
       case 'power': {
         const pr = rootLow < 40 ? rootLow + 12 : rootLow;
         for (let t = 0; t < 4; t += 0.5) {
@@ -794,7 +913,8 @@ export function wandOptions(ctx) {
       for (let k = 0; k < 2; k++) {
         const prog = progPick(i + k);
         cand(`${cap(CHORD_STYLES[st] || st)}: ${progLabel(project, prog)}`, `${progNames(project, prog)}${melodyRef && prog === rankedProgs[0] ? ' (fits your melody best)' : ''}.`,
-          fitRange(chordNotes(project, genre, inst, r, bars, prog, st), [inst.range[0], inst.range[1]]), { progression: prog });
+          guitarFits(inst, st) ? chordNotes(project, genre, inst, r, bars, prog, st) // already real guitar shapes
+            : fitRange(chordNotes(project, genre, inst, r, bars, prog, st), [inst.range[0], inst.range[1]]), { progression: prog });
       }
     });
     return finish();
