@@ -1,6 +1,6 @@
 // Loads real recorded instrument samples from the free midi-js-soundfonts library
 // (https://github.com/gleitz/midi-js-soundfonts). Files are fetched only when an instrument is used,
-// then kept in memory. Only every third note is decoded; the sampler re-pitches the rest.
+// then kept in memory while needed (see memory.js). Only every third note is decoded; the sampler re-pitches the rest.
 
 const BASE = 'https://gleitz.github.io/midi-js-soundfonts/';
 const PC = { C: 0, Db: 1, D: 2, Eb: 3, E: 4, F: 5, Gb: 6, G: 7, Ab: 8, A: 9, Bb: 10, B: 11 };
@@ -20,6 +20,15 @@ export function soundfontKey(src) {
 export function isSoundfontLoaded(src) {
   const c = cache.get(soundfontKey(src));
   return !!(c && c.done);
+}
+
+// Sounds currently held in memory, and a way to let one go (js/audio/memory.js decides when).
+export function soundfontsLoaded() {
+  return [...cache.keys()];
+}
+
+export function releaseSoundfont(key) {
+  return cache.delete(key);
 }
 
 // Returns a promise of { [midiNumber]: AudioBuffer }.

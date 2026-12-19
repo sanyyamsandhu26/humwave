@@ -9,6 +9,7 @@ import { player } from './audio/player.js';
 import { midiOut } from './audio/midiout.js';
 import { isSoundfontLoaded, loadSoundfont } from './audio/soundfont.js';
 import { isSampleSetLoaded, loadSampleSet } from './audio/sampler.js';
+import { scheduleTrim } from './audio/memory.js';
 import { MicRecorder, decodeFile } from './capture/recorder.js';
 import { detectMelody } from './capture/pitch.js';
 import { detectBeats } from './capture/beats.js';
@@ -62,6 +63,11 @@ let saveTimer;
 function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 300);
+  scheduleTrim(neededInstruments);
+}
+// Instruments whose samples must stay in memory: the one picked and every one in the song.
+function neededInstruments() {
+  return [state.instrumentId, ...state.stems.map((s) => s.instrumentId)].map(instrumentById).filter(Boolean);
 }
 // Writes the working copy, records an undo step if the song changed, and makes timed autosave versions.
 function flushSave() {
