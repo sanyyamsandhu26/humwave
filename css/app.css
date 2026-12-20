@@ -75,11 +75,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .panel h2 { margin: 0 0 12px; font-size: 16px; font-weight: 500; display: flex; align-items: center; gap: 10px; }
 .panel h3 { margin: 0; font-size: 13px; font-weight: 500; color: var(--muted); }
 .num { display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid var(--cyan); color: var(--cyan); font-size: 12px; }
-@media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+@media (max-width: 960px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) { .grid { padding: 12px 10px 32px; gap: 12px; } .panel { padding: 14px 12px; } .viz-strip { margin: 10px 10px 0; } }
 
 /* Step 1 */
 .cat-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
 @media (max-width: 1250px) { .cat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .cat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .cat { background: rgba(13, 16, 24, 0.7); border: 1px solid var(--line); border-radius: 12px; padding: 10px 4px; text-align: center; cursor: pointer; transition: all .15s; }
 .cat:hover { border-color: var(--line2); transform: translateY(-1px); }
 .cat.active { border-color: var(--cyan); color: var(--cyan); background: var(--cyan-dim); box-shadow: 0 0 14px rgba(94, 242, 255, 0.2); }
@@ -178,6 +180,17 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .tog.on-s { background: #10301f; color: var(--green); border-color: var(--green); }
 .vol { width: 60px; }
 .stem-extra { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; padding: 8px 4px 2px; border-top: 1px solid var(--line); }
+/* Phones: each stem stacks name, section cells, then controls, so nothing runs off the screen. */
+@media (max-width: 700px) {
+  .timeline-head, .stem { grid-template-columns: repeat(var(--secs, 4), minmax(0, 1fr)); }
+  .timeline-head > div:not(.sec):not(.playhead-track) { display: none; }
+  .playhead-track { grid-column: 1 / -1; }
+  .timeline-head .sec { font-size: 9.5px; letter-spacing: .4px; }
+  .stem .info, .stem .ctl { grid-column: 1 / -1; min-width: 0; }
+  .stem .ctl { justify-content: flex-start; }
+  .stem .ctl .vol { flex: 1; min-width: 60px; }
+  .stem-extra { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+}
 .empty { border: 1px dashed var(--line2); border-radius: 12px; padding: 22px; text-align: center; color: var(--muted); }
 
 /* Dialog + toast */
@@ -203,11 +216,11 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .btn.primary { background: linear-gradient(135deg, rgba(94, 242, 255, 0.18), rgba(185, 140, 255, 0.28)); border-color: var(--violet); color: #fff; font-weight: 600; }
 .btn.busy { opacity: 0.6; pointer-events: none; }
 .prompt-examples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.prompt-examples button { background: transparent; border: 1px dashed var(--line2); color: var(--muted); border-radius: 14px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.prompt-examples button { background: transparent; border: 1px dashed var(--line2); color: var(--muted); border-radius: 14px; padding: 3px 10px; font-size: 12px; cursor: pointer; white-space: normal; text-align: left; max-width: 100%; }
 .prompt-examples button:hover { color: var(--text); border-color: var(--violet); }
 .prompt-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: rgba(185, 140, 255, 0.08); font-size: 13px; }
 .prompt-result #promptUnderstood { flex: 1; min-width: 240px; }
-@media (max-width: 700px) { .prompt-row { flex-direction: column; } .prompt-btns { flex-direction: row; } }
+@media (max-width: 700px) { .prompt-row { flex-direction: column; } .prompt-btns { flex-direction: row; flex-wrap: wrap; } .prompt-result #promptUnderstood { min-width: 0; flex-basis: 100%; } }
 
 /* ================= Motion & effects (see js/fx.js) ================= */
 :root {

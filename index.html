@@ -10,6 +10,7 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <link rel="stylesheet" href="css/app.css" />
+  <link rel="stylesheet" href="css/steps.css" />
   <!-- Audio engine: Tone.js (MIT license) -->
   <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>
 </head>
@@ -25,10 +26,35 @@
       <input id="projectName" class="project-name" value="Untitled beat" aria-label="Project name" />
     </div>
     <nav class="steps" id="steps" aria-label="Steps">
-      <button data-step="1" class="step-pill">1 Sound</button>
-      <button data-step="2" class="step-pill">2 Style</button>
-      <button data-step="3" class="step-pill">3 Hum</button>
-      <button data-step="4" class="step-pill">4 Stems</button>
+      <span class="step-rail" aria-hidden="true"><i class="step-fill"></i><i class="step-comet"></i></span>
+      <button data-step="1" class="step-pill" title="Step 1: pick an instrument">
+        <span class="sp-node" aria-hidden="true">
+          <svg viewBox="0 0 24 24" class="sp-glyph g-sound"><path class="cone" d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path class="arc a1" d="M15 9.2a4 4 0 0 1 0 5.6"/><path class="arc a2" d="M17.6 6.6a7.6 7.6 0 0 1 0 10.8"/></svg>
+          <svg viewBox="0 0 24 24" class="sp-tick"><path d="M6 12.5l4 4 8-9"/></svg>
+        </span>
+        <span class="sp-text"><small>Step 1</small><b>Sound</b></span>
+      </button>
+      <button data-step="2" class="step-pill" title="Step 2: pick a style">
+        <span class="sp-node" aria-hidden="true">
+          <svg viewBox="0 0 24 24" class="sp-glyph g-style"><path class="beam" d="M2 12h6"/><path class="prism" d="M8 18.5L12.5 5l4.5 13.5z"/><path class="ray r1" d="M15 10.5l7-3"/><path class="ray r2" d="M15.6 12.5H22"/><path class="ray r3" d="M16.2 14.5l5.8 3"/></svg>
+          <svg viewBox="0 0 24 24" class="sp-tick"><path d="M6 12.5l4 4 8-9"/></svg>
+        </span>
+        <span class="sp-text"><small>Step 2</small><b>Style</b></span>
+      </button>
+      <button data-step="3" class="step-pill" title="Step 3: hum, whistle or sing your idea">
+        <span class="sp-node" aria-hidden="true">
+          <svg viewBox="0 0 24 24" class="sp-glyph g-hum"><g class="wave"><path d="M-24 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0 4 6 6 0 4-6 6 0 4 6 6 0 4-6 6 0 4 6 6 0"/></g></svg>
+          <svg viewBox="0 0 24 24" class="sp-tick"><path d="M6 12.5l4 4 8-9"/></svg>
+        </span>
+        <span class="sp-text"><small>Step 3</small><b>Hum</b></span>
+      </button>
+      <button data-step="4" class="step-pill" title="Step 4: build your song from stems">
+        <span class="sp-node" aria-hidden="true">
+          <svg viewBox="0 0 24 24" class="sp-glyph g-stems"><path class="layer l1" d="M12 4l8 4-8 4-8-4z"/><path class="layer l2" d="M4 12l8 4 8-4"/><path class="layer l3" d="M4 16l8 4 8-4"/></svg>
+          <svg viewBox="0 0 24 24" class="sp-tick"><path d="M6 12.5l4 4 8-9"/></svg>
+        </span>
+        <span class="sp-text"><small>Step 4</small><b>Stems</b></span>
+      </button>
     </nav>
     <div class="song-controls">
       <button id="playSong" class="btn btn-play" title="Play the whole song (Space)">▶ Play song</button>
