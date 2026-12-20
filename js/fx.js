@@ -155,8 +155,9 @@ document.addEventListener('focusin', (e) => { const t = e.target.closest && e.ta
 document.addEventListener('focusout', hideBubble);
 
 // ---------- Entrances: stagger new cards, stems and tiles as they appear ----------
-const ENTER = '.opt, .stem, .cat, .inst, .genre-chip, .prompt-examples button';
+const ENTER = '.stem, .cat, .inst, .genre-chip, .prompt-examples button';
 // The app re-draws lists on every click; only things that are actually new get an entrance.
+// (Idea cards from the wand get their own "conjured" entrance: see the Magic wand section.)
 const seen = new Set();
 const keyOf = (it) => `${it.className.split(" ")[0]}|${it.textContent.slice(0, 60)}`;
 const mo = new MutationObserver((list) => {
@@ -291,4 +292,96 @@ window.addEventListener('pointermove', (e) => {
     btn.classList.add('beat');
   }).observe(label, { childList: true, characterData: true, subtree: true });
   btn.addEventListener('animationend', (e) => { if (e.animationName === 'rec-thump') btn.classList.remove('beat'); });
+})();
+
+// ---------- Magic wand: a cast you can see, and holographic idea cards ----------
+// Reads only the wand button's "busy" class and the cards main.js renders into #options, so the wand logic
+// stays untouched. Adds: .casting on the button for about a second, one comet per idea flying from the star
+// into its card, a beam that reveals each new card (.conjured), a 3D tilt toward the pointer, and a stamp
+// on the Keep button the moment an idea is kept (.just-kept).
+(function magicWand() {
+  const btn = document.getElementById('wandBtn');
+  const box = document.getElementById('options');
+  if (!btn || !box) return;
+  let castAt = -1e9, castTimer = 0, lastSet = '', pendingKeep = -1;
+
+  new MutationObserver(() => {
+    if (!btn.classList.contains('busy') || btn.classList.contains('casting')) return;
+    castAt = performance.now();
+    btn.classList.add('casting');
+    clearTimeout(castTimer);
+    castTimer = setTimeout(() => btn.classList.remove('casting'), 950);
+  }).observe(btn, { attributes: true, attributeFilter: ['class'] });
+
+  // A comet is a bright head and five fading sparks that follow it along a curve.
+  function comets(cards) {
+    const star = btn.querySelector('.wand-star') || btn;
+    const s = star.getBoundingClientRect();
+    const x0 = s.left + s.width / 2, y0 = s.top + s.height / 2;
+    const L = fxLayer();
+    cards.forEach((card, i) => {
+      const r = card.getBoundingClientRect();
+      const x1 = r.left + 34, y1 = r.top + 20; // lands on the "IDEA 0n" label
+      const cx = (x0 + x1) / 2 + (i % 2 ? 70 : -70), cy = Math.min(y0, y1) - 90 - i * 18;
+      const pts = [];
+      for (let k = 0; k <= 12; k++) {
+        const t = k / 12, u = 1 - t;
+        pts.push({ transform: `translate(${u * u * x0 + 2 * u * t * cx + t * t * x1}px, ${u * u * y0 + 2 * u * t * cy + t * t * y1}px)` });
+      }
+      const col = colourOf(card);
+      for (let k = 0; k < 6; k++) {
+        const d = document.createElement('span');
+        const size = 10 - k * 1.4;
+        d.className = 'fx-comet';
+        d.style.cssText = `width:${size}px;height:${size}px;--col:${col};opacity:${1 - k * 0.15}`;
+        L.appendChild(d);
+        const a = d.animate(pts, { duration: 560, delay: 140 + i * 110 + k * 24, easing: 'cubic-bezier(.45,0,.55,1)', fill: 'both' });
+        a.onfinish = () => { d.remove(); if (k === 0) splash(x1, y1, col, false); };
+        setTimeout(() => d.remove(), 2500); // in a background tab the animation may never finish
+      }
+    });
+  }
+
+  new MutationObserver(() => {
+    const cards = [...box.querySelectorAll('.opt')];
+    const set = cards.map((c) => (c.querySelector('.t') || c).textContent).join('|');
+    if (set === lastSet) {
+      // Same ideas re-drawn (preview, keep): no entrance again; stamp the one just kept.
+      if (pendingKeep >= 0 && cards[pendingKeep] && !reduce.matches) {
+        const k = cards[pendingKeep].querySelector('.btn-keep.kept');
+        if (k) { k.classList.add('just-kept'); setTimeout(() => k.classList.remove('just-kept'), 900); }
+      }
+      pendingKeep = -1;
+      return;
+    }
+    lastSet = set;
+    pendingKeep = -1;
+    if (!cards.length || reduce.matches) return;
+    const fromWand = performance.now() - castAt < 1500;
+    cards.forEach((c, i) => {
+      c.style.setProperty('--cd', `${fromWand ? 640 + i * 110 : i * 90}ms`);
+      c.classList.add('conjured');
+      setTimeout(() => c.classList.remove('conjured'), (fromWand ? 640 + i * 110 : i * 90) + 1200);
+    });
+    if (fromWand) comets(cards);
+  }).observe(box, { childList: true });
+
+  box.addEventListener('click', (e) => {
+    const k = e.target.closest('.btn-keep');
+    if (!k || k.classList.contains('kept')) return;
+    pendingKeep = [...box.querySelectorAll('.opt')].indexOf(k.closest('.opt'));
+  }, true);
+  box.addEventListener('animationend', (e) => {
+    if (e.animationName === 'opt-conjure') e.target.classList.remove('conjured');
+    if (e.animationName === 'opt-stamp') e.target.classList.remove('just-kept');
+  });
+
+  // Cards lean toward the pointer (read by .opt:hover in the CSS).
+  box.addEventListener('pointermove', (e) => {
+    const c = e.target.closest && e.target.closest('.opt');
+    if (!c || reduce.matches) return;
+    const r = c.getBoundingClientRect();
+    c.style.setProperty('--ry', `${((e.clientX - r.left) / r.width - 0.5) * 9}deg`);
+    c.style.setProperty('--rx', `${-((e.clientY - r.top) / r.height - 0.5) * 7}deg`);
+  }, { passive: true });
 })();

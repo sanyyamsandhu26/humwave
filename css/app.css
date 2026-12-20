@@ -141,13 +141,9 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .wand-btn { border: 1.5px solid var(--violet); background: var(--violet-dim); color: var(--violet); border-radius: 16px; padding: 14px 10px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 15px; transition: all .2s; }
 .wand-btn:hover { box-shadow: 0 0 26px rgba(185, 140, 255, 0.45); transform: translateY(-1px); }
 .wand-btn small { color: #c9b3ff; opacity: 0.75; font-size: 11px; }
-.wand-icon { font-size: 26px; }
-.wand-btn.busy .wand-icon { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .options { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-top: 16px; }
-.opt { border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: rgba(13, 16, 24, 0.75); display: flex; flex-direction: column; gap: 8px; animation: rise .35s ease both; }
-.opt:nth-child(2) { animation-delay: .05s; } .opt:nth-child(3) { animation-delay: .1s; } .opt:nth-child(4) { animation-delay: .15s; }
-@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.opt { border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: rgba(13, 16, 24, 0.75); display: flex; flex-direction: column; gap: 8px; }
 .opt.playing { border-color: var(--violet); box-shadow: 0 0 18px rgba(185, 140, 255, 0.25); }
 .opt .t { font-weight: 500; }
 .opt .d { color: var(--muted); font-size: 12px; min-height: 32px; }
@@ -262,11 +258,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .inst.active { box-shadow: 0 0 0 1px rgba(94, 242, 255, .3), 0 0 16px rgba(94, 242, 255, .2); }
 .audition:hover { background: var(--cyan-dim); box-shadow: 0 0 12px rgba(94, 242, 255, .5); }
 .opt { --accent: var(--violet); transition: transform .3s var(--spring), box-shadow .3s ease, border-color .2s ease; }
-.opt:hover { transform: translateY(-4px) rotate(-.4deg); border-color: color-mix(in srgb, var(--violet) 60%, transparent); box-shadow: 0 14px 30px -14px rgba(185, 140, 255, .65); }
-.opt:nth-child(even):hover { transform: translateY(-4px) rotate(.4deg); }
-.opt.playing { animation: fx-breathe 1.6s ease-in-out infinite; }
 @keyframes fx-breathe { 50% { box-shadow: 0 0 28px rgba(185, 140, 255, .45); } }
-.btn-keep.kept { animation: fx-pop .5s var(--spring); }
 .stem { transition: transform .25s var(--spring), box-shadow .25s ease; }
 .stem:hover { transform: translateX(3px); box-shadow: -6px 0 18px -8px var(--c, var(--cyan)); }
 .stem { --accent: var(--c, var(--cyan)); }
@@ -285,8 +277,6 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .btn.primary:hover { box-shadow: 0 0 24px rgba(185, 140, 255, .5), 0 0 0 1px rgba(94, 242, 255, .35); }
 .wand-btn { overflow: hidden; }
 .wand-btn:hover { transform: translateY(-3px) scale(1.04); }
-.wand-btn:hover .wand-icon { animation: fx-wiggle .7s var(--spring); }
-.wand-icon { display: inline-block; }
 .rec-btn:hover { transform: scale(1.06); }
 .rec-btn:hover .rec-icon { transform: scale(1.15); }
 .rec-icon { transition: transform .3s var(--spring), border-radius .25s ease; }
@@ -647,3 +637,132 @@ html:not(.is-playing) .live-eq i:nth-child(n) { animation-delay: calc(var(--i, 0
 
 @media (max-width: 900px) { .capture > .rec-btn { margin: 18px 0; } }
 @media (prefers-reduced-motion: reduce) { .rec-ring { animation: none; } .rec-rays { display: none; } }
+
+/* ---------- Magic wand ----------
+   The wand has its own little spell, separate from the record orb:
+   idle      a glowing wand, a twinkling star and six sparks orbiting it
+   hover     the wand winds back, the sparks speed up and swing wider, a rune ring fades in and turns
+   press     the wand flicks forward
+   casting   (fx.js adds .casting for about a second) the wand whips, the star flares, the runes whirl,
+             "conjuring ideas…", then one comet per idea flies from the star into its card
+   cards     each idea is a holographic card: a light runs round its border, it tilts toward the pointer,
+             it is revealed by a beam when conjured, scans while it plays, and gets stamped when kept */
+@property --wang { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.wand-btn {
+  --accent: var(--violet); gap: 3px; padding: 10px 10px 13px; border-color: color-mix(in srgb, var(--violet) 70%, transparent);
+  background: radial-gradient(120% 90% at 50% 0%, rgba(185, 140, 255, .3), transparent 62%), linear-gradient(160deg, #1f1539, #110c22 55%, #1b0f2b);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 8px 24px -14px rgba(185, 140, 255, .7);
+}
+.wand-btn:hover { box-shadow: 0 0 30px rgba(185, 140, 255, .5), 0 0 60px -12px rgba(255, 79, 139, .4), inset 0 1px 0 rgba(255, 255, 255, .12); border-color: #d9c4ff; }
+.wand-title {
+  font-weight: 600; letter-spacing: .4px; color: transparent; -webkit-background-clip: text; background-clip: text;
+  background-image: linear-gradient(90deg, #eadfff, #b98cff 30%, #ff8fc0 55%, #eadfff 80%); background-size: 200% 100%;
+  animation: wand-ink 6s linear infinite;
+}
+@keyframes wand-ink { to { background-position: -200% 0; } }
+.wand-stage { position: relative; width: 60px; height: 60px; display: grid; place-items: center; }
+.wand-icon { width: 42px; height: 42px; overflow: visible; transform-origin: 25% 80%; transition: transform .5s var(--spring); filter: drop-shadow(0 0 6px rgba(185, 140, 255, .55)); }
+.wand-star { fill: #fff3cf; transform-box: fill-box; transform-origin: center; animation: wand-twinkle 2.4s ease-in-out infinite; filter: drop-shadow(0 0 4px #ffd98a); }
+@keyframes wand-twinkle { 0%, 100% { transform: scale(.82) rotate(0); opacity: .85; } 50% { transform: scale(1.08) rotate(25deg); opacity: 1; } }
+.wand-orbit { position: absolute; inset: 0; animation: spin 9s linear infinite; }
+.wand-orbit i {
+  position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%;
+  background: var(--sc); box-shadow: 0 0 6px var(--sc); transform: rotate(var(--a)) translateX(var(--r, 24px));
+  transition: transform .5s var(--spring); animation: wand-spark 1.8s ease-in-out infinite; animation-delay: var(--d);
+}
+.wand-orbit i:nth-child(1) { --a: 0deg; --sc: #fff3cf; --d: 0s; }
+.wand-orbit i:nth-child(2) { --a: 60deg; --sc: #b98cff; --d: -.3s; --r: 21px; }
+.wand-orbit i:nth-child(3) { --a: 120deg; --sc: #ff8fc0; --d: -.6s; }
+.wand-orbit i:nth-child(4) { --a: 180deg; --sc: #5ef2ff; --d: -.9s; --r: 22px; }
+.wand-orbit i:nth-child(5) { --a: 240deg; --sc: #fff3cf; --d: -1.2s; }
+.wand-orbit i:nth-child(6) { --a: 300deg; --sc: #b98cff; --d: -1.5s; --r: 20px; }
+@keyframes wand-spark { 0%, 100% { opacity: .25; scale: .6; } 50% { opacity: 1; scale: 1.25; } }
+.wand-runes { position: absolute; inset: 1px; border-radius: 50%; border: 1.5px dashed rgba(201, 170, 255, .5); opacity: 0; scale: .55; transition: opacity .3s ease, scale .5s var(--spring); }
+.wand-runes::before { content: ''; position: absolute; inset: 6px; border-radius: 50%; border: 1.5px solid transparent; border-top-color: #ff8fc0; border-bottom-color: var(--cyan); }
+.wand-btn:hover .wand-icon { transform: rotate(-24deg) translate(-2px, 2px); }
+.wand-btn:hover .wand-orbit { animation-duration: 2.6s; }
+.wand-btn:hover .wand-orbit i { --r: 28px; }
+.wand-btn:hover .wand-runes { opacity: 1; scale: 1; animation: spin 7s linear infinite reverse; }
+.wand-btn:active .wand-icon { transform: rotate(26deg) scale(.94); transition-duration: .09s; }
+
+.wand-btn.casting { border-color: #fff; box-shadow: 0 0 40px rgba(185, 140, 255, .85), 0 0 90px rgba(255, 79, 139, .45), inset 0 0 30px rgba(185, 140, 255, .35); }
+.wand-btn.casting .wand-icon { animation: wand-flick .9s var(--spring); }
+@keyframes wand-flick { 0% { transform: rotate(-24deg); } 18% { transform: rotate(-40deg) scale(1.05); } 42% { transform: rotate(32deg) scale(1.14); } 70% { transform: rotate(16deg) scale(1.04); } 100% { transform: rotate(0); } }
+.wand-btn.casting .wand-star { animation: wand-flare .9s ease-out; }
+@keyframes wand-flare { 0% { transform: scale(1); } 38% { transform: scale(2) rotate(90deg); fill: #fff; filter: drop-shadow(0 0 12px #fff) drop-shadow(0 0 20px #ff8fc0); } 100% { transform: scale(1) rotate(180deg); } }
+.wand-btn.casting .wand-orbit { animation-duration: .7s; }
+.wand-btn.casting .wand-orbit i { --r: 34px; }
+.wand-btn.casting .wand-runes { opacity: 1; scale: 1.18; border-color: rgba(255, 255, 255, .75); animation: spin .8s linear infinite reverse; }
+.wand-btn.casting::after { animation: fx-shine .6s ease .25s; }
+.wand-btn.casting small { font-size: 0; }
+.wand-btn.casting small::after { content: 'conjuring ideas…'; font-size: 11px; color: #fff; }
+
+/* Comets from the wand to each new idea (fx.js) */
+.fx-comet { position: absolute; left: 0; top: 0; border-radius: 50%; background: #fff; translate: -50% -50%; box-shadow: 0 0 8px var(--col), 0 0 18px var(--col); }
+
+/* Idea cards */
+.options { counter-reset: idea; perspective: 1000px; }
+.opt { --accent: var(--violet); --rx: 0deg; --ry: 0deg; background: linear-gradient(160deg, rgba(31, 24, 54, .85), rgba(12, 14, 22, .9) 60%); transform-style: preserve-3d; }
+.opt:nth-child(4n+2) { --accent: #ff4f8b; } .opt:nth-child(4n+3) { --accent: #5ef2ff; } .opt:nth-child(4n+4) { --accent: #ffb35c; }
+.opt::after {
+  content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: conic-gradient(from var(--wang), transparent 0 58%, var(--accent) 72%, #fff 76%, var(--accent) 80%, transparent 94%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  opacity: .35; animation: opt-holo 7s linear infinite;
+}
+@keyframes opt-holo { to { --wang: 360deg; } }
+.opt:hover { transform: rotateX(var(--rx)) rotateY(var(--ry)) translateY(-4px); border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 18px 36px -16px color-mix(in srgb, var(--accent) 75%, transparent); }
+.opt:hover::after { opacity: 1; animation-duration: 2.2s; }
+.opt .t { font-size: 15px; font-weight: 600; }
+.opt .t::before { counter-increment: idea; content: 'IDEA ' counter(idea, decimal-leading-zero); display: block; margin-bottom: 3px; font-size: 10px; font-weight: 700; letter-spacing: 2.5px; color: var(--accent); text-shadow: 0 0 10px color-mix(in srgb, var(--accent) 60%, transparent); }
+.opt .roll { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05); }
+
+/* Playing: the border light races, the glow follows the music, a scanner sweeps the notes, a tiny equaliser dances */
+.opt.playing { border-color: var(--accent); box-shadow: 0 0 calc(14px + var(--lvl) * 44px) color-mix(in srgb, var(--accent) 50%, transparent); }
+.opt.playing::after { opacity: 1; animation-duration: 1.3s; }
+.opt.playing .roll {
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 40%, transparent) 85%, #fff 88%, transparent 90%) no-repeat, rgba(5, 6, 10, .7);
+  background-size: 30% 100%, auto; animation: opt-scan 2s linear infinite;
+}
+@keyframes opt-scan { from { background-position: -50% 0, 0 0; } to { background-position: 150% 0, 0 0; } }
+.opt.playing .t::after {
+  content: ''; display: inline-block; width: 13px; height: 11px; margin-left: 8px; vertical-align: -1px;
+  --g: linear-gradient(var(--accent), var(--accent));
+  background: var(--g) 0 100% / 3px 40% no-repeat, var(--g) 5px 100% / 3px 90% no-repeat, var(--g) 10px 100% / 3px 60% no-repeat;
+  animation: opt-eq .9s ease-in-out infinite;
+}
+@keyframes opt-eq {
+  33% { background-size: 3px 100%, 3px 35%, 3px 80%; }
+  66% { background-size: 3px 55%, 3px 75%, 3px 30%; }
+}
+
+/* Preview: sonar pings ripple out of the button. Keep: liquid colour fills it from the bottom. */
+.opt .row .btn:not(.btn-keep):hover { border-color: var(--accent); color: var(--accent); animation: opt-ping 1.1s ease-out infinite; }
+@keyframes opt-ping { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } to { box-shadow: 0 0 0 12px transparent; } }
+.btn-keep { border-color: var(--accent); color: var(--accent); background-image: linear-gradient(color-mix(in srgb, var(--accent) 30%, transparent), color-mix(in srgb, var(--accent) 30%, transparent)); background-repeat: no-repeat; background-position: 0 100%; background-size: 100% 0%; transition: background-size .45s var(--spring), transform .28s var(--spring), color .2s; }
+.btn-keep:hover { background-size: 100% 100%; color: #fff; }
+.btn-keep.kept { --accent: var(--green); background-size: 100% 100%; color: #eafff4; text-shadow: 0 0 8px var(--green); }
+.btn-keep.just-kept { animation: opt-stamp .6s var(--spring); }
+@keyframes opt-stamp { 0% { transform: scale(1.6) rotate(-10deg); opacity: 0; } 55% { transform: scale(.92) rotate(2deg); opacity: 1; } 100% { transform: none; } }
+.opt:has(.btn-keep.kept) { border-color: color-mix(in srgb, var(--green) 50%, transparent); }
+.opt:has(.btn-keep.kept) .t::before { content: 'IDEA ' counter(idea, decimal-leading-zero) '  ·  IN YOUR SONG'; color: var(--green); }
+.opt:has(.just-kept) { animation: opt-kept-flash .8s ease-out; }
+@keyframes opt-kept-flash { 0% { box-shadow: 0 0 0 0 rgba(76, 240, 160, .8), 0 0 40px rgba(76, 240, 160, .5); } 100% { box-shadow: 0 0 0 16px transparent; } }
+
+/* Conjured: a beam of light scans each new card into existence, one after another */
+.opt.conjured { animation: opt-conjure .8s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--cd, 0ms); }
+@keyframes opt-conjure {
+  0% { opacity: 0; clip-path: inset(0 0 100% 0 round 14px); transform: translateY(14px) scale(.96); filter: brightness(2.4) saturate(1.6); }
+  55% { opacity: 1; clip-path: inset(0 0 0 0 round 14px); filter: brightness(1.5) saturate(1.3); }
+  100% { opacity: 1; clip-path: inset(0 0 0 0 round 14px); transform: none; filter: none; }
+}
+.opt.conjured::before {
+  opacity: 1; background: linear-gradient(180deg, transparent 40%, color-mix(in srgb, var(--accent) 55%, transparent) 49%, #fff 50%, transparent 52%) no-repeat;
+  background-size: 100% 200%; animation: opt-beam .8s ease-out both; animation-delay: var(--cd, 0ms);
+}
+@keyframes opt-beam { from { background-position: 0 100%; } to { background-position: 0 -100%; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .wand-orbit, .wand-orbit i, .wand-star, .wand-title, .wand-runes, .opt::after, .opt.playing .roll, .opt.playing .t::after { animation: none !important; }
+  .opt.conjured, .opt.conjured::before { animation: none !important; }
+}
