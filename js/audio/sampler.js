@@ -90,10 +90,12 @@ export function loadSampleSet(dir, onProgress) {
       loaded++;
       onProgress && onProgress(loaded / files.length);
     };
-    await pool([...core], 8, grab);
+    await pool([...core], 6, grab);
     refresh();
     if (!data.zones.length) throw new Error(`The ${dir} instrument has no playable notes`);
-    data.complete = pool(files.filter((f) => !core.has(f)), 6, async (f) => { await grab(f); if (loaded % 12 === 0) refresh(); })
+    // The rest loads gently (two at a time, with a breather) because it decodes while music is playing:
+    // decoding six at once took enough CPU to starve the audio thread on a laptop.
+    data.complete = pool(files.filter((f) => !core.has(f)), 2, async (f) => { await grab(f); if (loaded % 12 === 0) refresh(); await new Promise((r) => setTimeout(r, 8)); })
       .then(() => { refresh(); entry.done = true; return data; });
     entry.data = data;
     return data;

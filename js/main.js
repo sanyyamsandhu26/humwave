@@ -1,4 +1,5 @@
 // Humwave: app wiring and interface.
+import './audio/context.js'; // must come first: sets up the audio context before any sound is created
 import { CATEGORIES, instrumentById, instrumentsInCategory, parseSoundWords } from './data/instruments.js';
 import { GENRES, GENRE_GROUPS, genreById } from './data/genres.js';
 import { NOTE_NAMES, SCALES, SCALE_LABELS, detectKey, isMinorish, midiToName, snapToScale, mod } from './theory.js';
@@ -741,19 +742,25 @@ function newStemId() { return 's' + Date.now().toString(36) + Math.random().toSt
 async function buildFromPrompt(text, { again = false } = {}) {
   text = (text || '').trim();
   if (!text) { toast('Type an idea first, or tap one of the examples.'); return; }
+  try { window.Tone.start(); } catch (e) { /* started again when it plays */ } // inside the click: browsers only allow sound from a tap
   if (again && rt.lastBuild) undoBuild(true);
+  // A new idea makes a new song (the old one is saved as a version and Undo brings it back), unless the
+  // prompt asks to add to what is there.
+  const adding = state.stems.length > 0 && /\b(add|also|plus|layer|on top|with my|to my)\b/i.test(text);
   const btns = [$('promptBuild'), $('songBuild')];
   btns.forEach((b) => b.classList.add('busy'));
   try {
     await player.stop();
-    const before = { project: JSON.parse(JSON.stringify(state.project)), stemCount: state.stems.length };
+    const before = { project: JSON.parse(JSON.stringify(state.project)), stemCount: state.stems.length, stems: JSON.parse(JSON.stringify(state.stems)), replaced: !adding && state.stems.length > 0 };
+    if (before.replaced) await saveVersion(songNow(), `Before building: ${text.slice(0, 50)}`, { auto: true }).catch(() => {});
     const res = composeFromPrompt(text, {
-      project: state.project, stems: state.stems, source: rt.source, sourceKind: rt.sourceKind,
+      project: state.project, stems: adding ? state.stems : [], source: rt.source, sourceKind: rt.sourceKind,
       fallbackGenreId: state.genreId, seed: Math.floor(Math.random() * 1e9),
     });
     if (!res.stems.length) { toast('I couldn\'t build anything from that. Try naming an instrument or a style.', true); return; }
     Object.assign(state.project, res.project);
     if (genreById(res.style.id)) state.genreId = res.style.id;
+    if (before.replaced) state.stems = [];
     const ids = [];
     res.stems.forEach((s) => {
       const stem = {
@@ -771,11 +778,13 @@ async function buildFromPrompt(text, { again = false } = {}) {
     $('promptUnderstood').textContent = `Built ${ids.length} stem${ids.length > 1 ? 's' : ''}: ${describeSpec(res.spec, res.style, state.project)}`;
     $('promptResult').hidden = false;
     save(); renderAll();
-    toast('Done. Press Play song (or Space) to hear it.');
+    toast(before.replaced ? 'Built a new song from your idea. Playing it now (your previous song is in Versions, or press Undo).' : before.stemCount ? 'Added to your song. Playing it now.' : 'Built your song. Playing it now.');
     flushSave();
     saveVersion(songNow(), `Built from prompt: ${text.slice(0, 60)}`, { auto: true }).catch(() => {});
     setTimeout(() => celebrate($('songBuild')), 50);
     $('panel4').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // Let it be heard straight away.
+    if (player.mode !== 'song') setTimeout(() => toggleSong(), 0);
   } catch (e) {
     console.error(e);
     toast('Something went wrong building that. Try rewording it.', true);
@@ -787,8 +796,11 @@ async function buildFromPrompt(text, { again = false } = {}) {
 function undoBuild(quiet = false) {
   const b = rt.lastBuild;
   if (!b) return;
-  state.stems = state.stems.filter((s) => !b.ids.includes(s.id));
-  if (!state.stems.length || b.before.stemCount === 0) state.project = b.before.project;
+  if (b.before.replaced) { state.stems = b.before.stems; state.project = b.before.project; }
+  else {
+    state.stems = state.stems.filter((s) => !b.ids.includes(s.id));
+    if (!state.stems.length || b.before.stemCount === 0) state.project = b.before.project;
+  }
   rt.lastBuild = null;
   if (!quiet) { $('promptResult').hidden = true; save(); renderAll(); toast('Removed what the prompt built.'); }
 }

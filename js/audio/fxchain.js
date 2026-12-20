@@ -29,6 +29,18 @@ export function loadCab(name) {
 const CAB_LEVEL = { godmode: 2.45, even: 2.75, brutal: 3.4 };
 const cabFor = (grit) => (grit < 0.15 ? "godmode" : grit < 0.55 ? "even" : "brutal");
 
+// Shared reverbs live on the master bus (one per audio context: live playback and each export). Stems feed
+// them through sends, like a mixing desk, instead of each running its own reverb.
+const BUSES = new WeakMap();
+const busFor = () => BUSES.get(window.Tone.getContext().rawContext);
+
+// Effects are only built when first switched on and only wired in while they are on. An effect at zero
+// in the Web Audio graph still costs the full CPU, and measured, a chain with everything idle cost about
+// 22% of a core per stem: four stems were already more than the audio thread could render in time, which
+// is what crackled. Switching an effect off waits a moment before unwiring it, so echoes and reverb tails
+// fade out instead of being cut.
+const ORDER = ['wah', 'preTight', 'preMid', 'drive', 'cabUnit', 'driveTone', 'body', 'driveTrim', 'chorus', 'phaser', 'wobble', 'lowCut', 'tone', 'comp', 'echo', 'localVerb'];
+
 export class FxChain {
   // opts.amp: this is a real guitar recorded straight in, so it goes through a guitar amp and speaker cabinet
   // (always, even clean, like a real rig); everything else skips the cabinet.
@@ -36,119 +48,182 @@ export class FxChain {
     const T = window.Tone;
     this.amp = !!opts.amp;
     this.s = { ...DEFAULT_SOUND, ...settings };
+    this.nodes = {};
     this.input = new T.Gain(1);
-    this.wah = new T.AutoWah({ baseFrequency: 250, octaves: 3.5, sensitivity: -30, Q: 2.5, wet: 0 });
-    // Amp pre-stage: tighten the lows and push the mids before the drive, like an overdrive pedal into an amp.
-    this.preTight = new T.Filter({ type: "highpass", frequency: 20, Q: 0.6 });
-    this.preMid = new T.Filter({ type: "peaking", frequency: 720, Q: 0.9, gain: 0 });
-    this.drive = new T.Distortion({ distortion: 0.4, oversample: '2x', wet: 0 });
-    // Speaker-cabinet roll-off after the drive: steep (24 dB/octave), like a real guitar speaker, so
-    // distortion sounds warm instead of fizzy.
-    this.driveTone = new T.Filter({ type: "lowpass", frequency: 20000, Q: 0.6, rolloff: -24 });
-    // Amp-cabinet "body": a warm mid bump that grows with grit, so driven guitars sound full, not fizzy.
-    this.body = new T.Filter({ type: "peaking", frequency: 480, Q: 0.8, gain: 0 });
-    // Speaker cabinet (amp instruments only): low cut, cabinet thump, boxy dip, speaker presence peak.
-    this.cabLow = new T.Filter({ type: "highpass", frequency: 20, Q: 0.7 });
-    this.cabThump = new T.Filter({ type: "peaking", frequency: 115, Q: 1.2, gain: 0 });
-    this.cabBox = new T.Filter({ type: "peaking", frequency: 420, Q: 1, gain: 0 });
-    this.cabPresence = new T.Filter({ type: "peaking", frequency: 2300, Q: 1, gain: 0 });
-    // Real cabinet: the filters above are the stand-in until (or if) the recorded cabinet loads.
-    this.cabIn = new T.Gain(1);
-    this.cabSim = new T.Gain(1);
-    this.cabReal = new T.Gain(0);
-    this.cabOut = new T.Gain(1);
-    this.cabReady = Promise.resolve();
-    if (this.amp) {
-      this.cab = new T.Convolver({ normalize: true });
-      this.cabIn.connect(this.cabSim);
-      this.cabIn.connect(this.cab);
-      // A gentle top-end trim after the cabinet that closes a little as Grit rises (high gain fizz lives up there).
-      this.cabTop = new T.Filter({ type: "lowpass", frequency: 9000, Q: 0.5 });
-      this.cab.chain(this.cabTop, this.cabReal);
-      this.cabReal.connect(this.cabOut);
-    }
-    // Level match: distortion makes things much louder; turn it back down so Grit changes tone, not volume.
-    this.driveTrim = new T.Gain(1);
-    this.chorus = new T.Chorus({ frequency: 1.5, delayTime: 3.5, depth: 0.7, wet: 0 }).start();
-    this.phaser = new T.Phaser({ frequency: 0.4, octaves: 3, baseFrequency: 400, wet: 0 });
-    this.wobble = new T.Vibrato({ frequency: 0.6, depth: 0, wet: 1 });
-    this.lowCut = new T.Filter({ type: 'highpass', frequency: 20, Q: 0.5 });
-    this.tone = new T.Filter({ type: 'lowpass', frequency: 12000, Q: 0.4 });
-    this.comp = new T.Compressor({ threshold: -18, ratio: 3, attack: 0.01, release: 0.15 });
-    this.echo = new T.FeedbackDelay({ delayTime: '8n.', feedback: 0.3, wet: 0 });
-    this.verb = new T.Reverb({ decay: 2.5, preDelay: 0.02, wet: 0.15 });
     this.out = new T.Volume(0);
     this.output = this.out;
-    this.input.chain(this.wah, this.preTight, this.preMid, this.drive, this.cabIn);
-    if (this.amp) this.cabSim.chain(this.driveTone, this.cabLow, this.cabThump, this.cabBox, this.cabPresence, this.cabOut);
-    else this.cabIn.chain(this.driveTone, this.cabLow, this.cabThump, this.cabBox, this.cabPresence, this.cabOut);
-    this.cabOut.chain(this.body, this.driveTrim, this.chorus, this.phaser, this.wobble, this.lowCut, this.tone, this.comp, this.echo, this.verb, this.out);
-    this.ready = this.verb.ready || Promise.resolve();
-    this._decay = 2.5;
+    this.cabReady = Promise.resolve();
+    // Always-on, cheap: tone (Brightness) and the stem compressor (Energy).
+    this.tone = this._n('tone', () => new T.Filter({ type: 'lowpass', frequency: 12000, Q: 0.4 }));
+    this.comp = this._n('comp', () => new T.Compressor({ threshold: -18, ratio: 3, attack: 0.01, release: 0.15 }));
+    // Reverb sends to the master's room and hall.
+    this.bus = busFor();
+    if (this.bus) {
+      this.sendRoom = new T.Gain(0);
+      this.sendHall = new T.Gain(0);
+      this.out.connect(this.sendRoom); this.sendRoom.connect(this.bus.roomIn);
+      this.out.connect(this.sendHall); this.sendHall.connect(this.bus.hallIn);
+      this.ready = this.bus.ready;
+    } else {
+      this.ready = Promise.resolve();
+    }
+    this._wired = [];
     this.apply(this.s, true);
+  }
+
+  // Builds an effect the first time it is needed.
+  _n(name, make) {
+    if (!this.nodes[name]) this.nodes[name] = make();
+    return this.nodes[name];
+  }
+
+  _build(name) {
+    const T = window.Tone;
+    switch (name) {
+      case 'wah': return this._n(name, () => new T.AutoWah({ baseFrequency: 250, octaves: 3.5, sensitivity: -30, Q: 2.5, wet: 0 }));
+      // Amp pre-stage: tighten the lows and push the mids before the drive, like an overdrive pedal into an amp.
+      case 'preTight': return this._n(name, () => new T.Filter({ type: 'highpass', frequency: 20, Q: 0.6 }));
+      case 'preMid': return this._n(name, () => new T.Filter({ type: 'peaking', frequency: 720, Q: 0.9, gain: 0 }));
+      case 'drive': return this._n(name, () => new T.Distortion({ distortion: 0.4, oversample: '2x', wet: 0 }));
+      // Non-amp drive roll-off: steep (24 dB/octave), so distortion sounds warm instead of fizzy.
+      case 'driveTone': return this._n(name, () => new T.Filter({ type: 'lowpass', frequency: 20000, Q: 0.6, rolloff: -24 }));
+      // A warm mid bump that grows with grit, so driven sounds are full, not thin.
+      case 'body': return this._n(name, () => new T.Filter({ type: 'peaking', frequency: 480, Q: 0.8, gain: 0 }));
+      // Level match: distortion makes things much louder; turn it back down so Grit changes tone, not volume.
+      case 'driveTrim': return this._n(name, () => new T.Gain(1));
+      case 'chorus': return this._n(name, () => new T.Chorus({ frequency: 1.5, delayTime: 3.5, depth: 0.7, wet: 0 }).start());
+      case 'phaser': return this._n(name, () => new T.Phaser({ frequency: 0.4, octaves: 3, baseFrequency: 400, wet: 0 }));
+      case 'wobble': return this._n(name, () => new T.Vibrato({ frequency: 0.6, depth: 0, wet: 1 }));
+      case 'lowCut': return this._n(name, () => new T.Filter({ type: 'highpass', frequency: 20, Q: 0.5 }));
+      case 'echo': return this._n(name, () => new T.FeedbackDelay({ delayTime: '8n.', feedback: 0.3, wet: 0 }));
+      case 'localVerb': return this._n(name, () => new T.Reverb({ decay: 2.5, preDelay: 0.02, wet: 0 }));
+      case 'cabUnit': return this._n(name, () => this._buildCab());
+      default: return this.nodes[name];
+    }
+  }
+
+  // Speaker cabinet for the guitar amp: stand-in filters until the recorded cabinet loads, then only the
+  // recording (the filters are unwired so they cost nothing).
+  _buildCab() {
+    const T = window.Tone;
+    const u = {
+      input: new T.Gain(1), output: new T.Gain(1), sim: new T.Gain(1), real: new T.Gain(0),
+      driveTone: new T.Filter({ type: 'lowpass', frequency: 7200, Q: 0.6, rolloff: -24 }),
+      low: new T.Filter({ type: 'highpass', frequency: 80, Q: 0.7 }),
+      thump: new T.Filter({ type: 'peaking', frequency: 115, Q: 1.2, gain: 3 }),
+      box: new T.Filter({ type: 'peaking', frequency: 420, Q: 1, gain: -2.5 }),
+      presence: new T.Filter({ type: 'peaking', frequency: 2300, Q: 1, gain: 2.5 }),
+      conv: new T.Convolver({ normalize: true }),
+      // A gentle top-end trim after the cabinet that closes a little as Grit rises (high gain fizz lives up there).
+      top: new T.Filter({ type: 'lowpass', frequency: 9000, Q: 0.5 }),
+    };
+    u.input.connect(u.sim);
+    u.sim.chain(u.driveTone, u.low, u.thump, u.box, u.presence, u.output);
+    u.input.connect(u.conv);
+    u.conv.chain(u.top, u.real, u.output);
+    u.dispose = () => Object.values(u).forEach((n) => { if (n && n.dispose && n !== u) try { n.dispose(); } catch (e) { /* gone */ } });
+    return u;
+  }
+
+  // Which effects this sound needs right now, in signal order.
+  _wanted() {
+    const s = this.s;
+    const on = new Set(['tone', 'comp']);
+    if (s.wah > 0) on.add('wah');
+    if (this.amp) ['preTight', 'preMid', 'drive', 'cabUnit', 'body', 'driveTrim'].forEach((k) => on.add(k));
+    else if (s.grit > 0) ['drive', 'driveTone', 'body', 'driveTrim'].forEach((k) => on.add(k));
+    if (s.chorus > 0) on.add('chorus');
+    if (s.phaser > 0) on.add('phaser');
+    if (s.lofi > 0) { on.add('wobble'); on.add('lowCut'); }
+    if (s.delay > 0) on.add('echo');
+    if (!this.bus && s.space > 0) on.add('localVerb');
+    return on;
+  }
+
+  _wire(force = false) {
+    const want = this._wanted();
+    const had = new Set(this._wired);
+    // Keep effects that just switched off for a moment so their tails fade, then unwire them.
+    const dropping = [...had].some((k) => !want.has(k));
+    if (dropping && !force) {
+      had.forEach((k) => want.add(k));
+      clearTimeout(this._dropTimer);
+      this._dropTimer = setTimeout(() => { if (!this._gone) this._wire(true); }, 400);
+    }
+    const list = ORDER.filter((k) => want.has(k));
+    if (list.join() === this._wired.join()) return;
+    const ins = (k) => (k === 'cabUnit' ? this.nodes.cabUnit.input : this.nodes[k]);
+    const outs = (k) => (k === 'cabUnit' ? this.nodes.cabUnit.output : this.nodes[k]);
+    list.forEach((k) => this._build(k));
+    this.input.disconnect();
+    this._wired.forEach((k) => { try { outs(k).disconnect(); } catch (e) { /* gone */ } });
+    let prev = this.input;
+    list.forEach((k) => { prev.connect(ins(k)); prev = outs(k); });
+    prev.connect(this.out);
+    this._wired = list;
   }
 
   apply(settings = {}, immediate = false) {
     this.s = { ...this.s, ...settings };
     const s = this.s;
+    this._wire();
+    const n = this.nodes;
     const ramp = (param, v) => { if (immediate) param.value = v; else param.rampTo(v, 0.08); };
-    ramp(this.wah.wet, s.wah * 0.9);
-    this.drive.distortion = 0.25 + s.grit * 0.75;
-    ramp(this.drive.wet, Math.min(1, s.grit * 1.3));
-    if (this.amp) this._setCab(cabFor(s.grit));
-    if (this.amp) ramp(this.cabTop.frequency, 9500 - s.grit * 3500);
+    if (n.wah) ramp(n.wah.wet, s.wah * 0.9);
+    if (n.drive) { n.drive.distortion = 0.25 + s.grit * 0.75; ramp(n.drive.wet, Math.min(1, s.grit * 1.3)); }
     if (this.amp) {
-      ramp(this.preTight.frequency, 60 + s.grit * 100);
-      ramp(this.preMid.gain, s.grit * 7);
-      ramp(this.driveTone.frequency, 7200 - s.grit * 2600); // a guitar speaker hardly reproduces anything above ~5-7 kHz
-      ramp(this.cabLow.frequency, 80);
-      ramp(this.cabThump.gain, 3);
-      ramp(this.cabBox.gain, -2.5 - s.grit * 2);
-      ramp(this.cabPresence.gain, 2.5);
-      ramp(this.body.gain, s.grit * 3);
-    } else {
-      ramp(this.driveTone.frequency, s.grit > 0 ? 7000 - s.grit * 3200 : 20000);
-      ramp(this.body.gain, s.grit * 6);
+      this._setCab(cabFor(s.grit));
+      ramp(n.preTight.frequency, 60 + s.grit * 100);
+      ramp(n.preMid.gain, s.grit * 7);
+      const u = n.cabUnit;
+      ramp(u.driveTone.frequency, 7200 - s.grit * 2600); // a guitar speaker hardly reproduces anything above ~5-7 kHz
+      ramp(u.box.gain, -2.5 - s.grit * 2);
+      ramp(u.top.frequency, 9500 - s.grit * 3500);
+      ramp(n.body.gain, s.grit * 3);
+    } else if (n.driveTone) {
+      ramp(n.driveTone.frequency, s.grit > 0 ? 7000 - s.grit * 3200 : 20000);
+      ramp(n.body.gain, s.grit * 6);
     }
-    ramp(this.driveTrim.gain, Math.pow(10, (-s.grit * 13) / 20));
-    ramp(this.chorus.wet, s.chorus * 0.8);
-    ramp(this.phaser.wet, s.phaser * 0.8);
-    ramp(this.wobble.depth, s.lofi * 0.12);
-    ramp(this.lowCut.frequency, 20 + s.lofi * 180);
+    if (n.driveTrim) ramp(n.driveTrim.gain, Math.pow(10, (-s.grit * 13) / 20));
+    if (n.chorus) ramp(n.chorus.wet, s.chorus * 0.8);
+    if (n.phaser) ramp(n.phaser.wet, s.phaser * 0.8);
+    if (n.wobble) ramp(n.wobble.depth, s.lofi * 0.12);
+    if (n.lowCut) ramp(n.lowCut.frequency, 20 + s.lofi * 180);
     const toneHz = 700 * Math.pow(18000 / 700, s.bright) * (1 - s.lofi * 0.6);
     ramp(this.tone.frequency, Math.max(500, toneHz));
     ramp(this.comp.threshold, -8 - s.energy * 22);
     ramp(this.comp.ratio, 1.5 + s.energy * 5);
-    ramp(this.echo.wet, s.delay * 0.45);
-    ramp(this.verb.wet, Math.min(0.75, s.space * 0.6));
+    if (n.echo) ramp(n.echo.wet, s.delay * 0.45);
+    // Space: how much goes to the reverbs, and from room to hall as it grows (like the old 0.8 + 6 x space
+    // seconds of decay). Equal-power amount, matching the old dry/wet blend.
+    const amount = Math.sin(Math.min(0.75, s.space * 0.6) * Math.PI / 2);
+    if (this.bus) {
+      const hall = Math.min(1, Math.max(0, (s.space - 0.3) / 0.4));
+      ramp(this.sendRoom.gain, amount * Math.cos(hall * Math.PI / 2));
+      ramp(this.sendHall.gain, amount * Math.sin(hall * Math.PI / 2));
+    } else if (n.localVerb) ramp(n.localVerb.wet, Math.min(0.75, s.space * 0.6));
     const db = s.volume <= 0.001 ? -Infinity : 20 * Math.log10(s.volume);
     ramp(this.out.volume, db);
-    const decay = 0.8 + s.space * 6;
-    if (Math.abs(decay - this._decay) > 0.4) {
-      this._decay = decay;
-      clearTimeout(this._decayTimer);
-      const setDecay = () => { try { this.verb.decay = decay; this.ready = this.verb.ready || this.ready; } catch (e) { /* ignore */ } };
-      if (immediate) setDecay(); else this._decayTimer = setTimeout(setDecay, 250);
-    }
   }
 
   // Swap in the recorded cabinet once it has loaded (and when Grit moves into another cabinet's range).
   _setCab(name) {
     if (this._cabName === name) return;
     this._cabName = name;
+    const u = this.nodes.cabUnit;
     this.cabReady = loadCab(name).then((buf) => {
       if (!buf || this._cabName !== name || this._gone) return;
-      try { this.cab.buffer = buf; } catch (e) { console.warn("cabinet", e.message); return; } // keep the stand-in filters
-      this.cabSim.gain.value = 0;
-      this.cabReal.gain.value = CAB_LEVEL[name] ?? 2.8;
+      try { u.conv.buffer = buf; } catch (e) { console.warn('cabinet', e.message); return; } // keep the stand-in filters
+      u.real.gain.value = CAB_LEVEL[name] ?? 2.8;
+      if (!u.simCut) { u.simCut = true; u.sim.gain.value = 0; u.input.disconnect(u.sim); }
     });
   }
 
   dispose() {
     this._gone = true;
-    clearTimeout(this._decayTimer);
-    [this.cabIn, this.cabSim, this.cabReal, this.cabOut, this.cab, this.cabTop, this.input, this.wah, this.preTight, this.preMid, this.drive, this.driveTone, this.cabLow, this.cabThump, this.cabBox, this.cabPresence, this.body, this.driveTrim, this.chorus, this.phaser, this.wobble, this.lowCut, this.tone, this.comp, this.echo, this.verb, this.out]
-      .forEach((n) => { try { n.dispose(); } catch (e) { /* already gone */ } });
+    clearTimeout(this._dropTimer);
+    [this.input, this.out, this.sendRoom, this.sendHall, ...Object.values(this.nodes)]
+      .forEach((n) => { try { n && n.dispose(); } catch (e) { /* already gone */ } });
   }
 }
 
@@ -164,6 +239,15 @@ export class MasterBus {
     this.limiter = new T.Limiter(-2);
     // Soft clip: straight up to 0.8, then rounds off smoothly below 1.0 instead of crackling.
     this.clip = new T.WaveShaper((x) => { const a = Math.abs(x); return a <= 0.8 ? x : Math.sign(x) * (0.8 + 0.18 * Math.tanh((a - 0.8) / 0.18)); }, 2048);
+    // Shared reverbs fed by every stem's sends: a room (around the old default Space) and a long hall.
+    this.room = new T.Reverb({ decay: 2.2, preDelay: 0.015, wet: 1 });
+    this.hall = new T.Reverb({ decay: 4.8, preDelay: 0.03, wet: 1 });
+    this.roomIn = new T.Gain(1);
+    this.hallIn = new T.Gain(1);
+    this.roomIn.chain(this.room, this.input);
+    this.hallIn.chain(this.hall, this.input);
+    this.ready = Promise.all([this.room.ready, this.hall.ready]);
+    BUSES.set(T.getContext().rawContext, this);
     this.fft = new T.Analyser("fft", 256);
     this.wave = new T.Analyser("waveform", 512);
     this.input.chain(this.rumble, this.comp, this.limiter, this.clip);
@@ -172,5 +256,8 @@ export class MasterBus {
     if (toDestination) this.clip.toDestination();
     this.output = this.clip;
   }
-  dispose() { [this.input, this.rumble, this.comp, this.limiter, this.clip, this.fft, this.wave].forEach((n) => n.dispose()); }
+  dispose() {
+    if (BUSES.get(window.Tone.getContext().rawContext) === this) BUSES.delete(window.Tone.getContext().rawContext);
+    [this.roomIn, this.hallIn, this.room, this.hall, this.input, this.rumble, this.comp, this.limiter, this.clip, this.fft, this.wave].forEach((n) => n.dispose());
+  }
 }
