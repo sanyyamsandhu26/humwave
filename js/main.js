@@ -12,6 +12,7 @@ import { isSoundfontLoaded, loadSoundfont } from './audio/soundfont.js';
 import { isSampleSetLoaded, loadSampleSet } from './audio/sampler.js';
 import { scheduleTrim } from './audio/memory.js';
 import { MicRecorder, decodeFile } from './capture/recorder.js';
+import { makeTick, findDelay, trustworthy, remember } from './capture/latency.js';
 import { detectMelody } from './capture/pitch.js';
 import { detectBeats } from './capture/beats.js';
 import { wandOptions, fingerprint } from './wand.js';
@@ -333,11 +334,36 @@ function renderSliders() {
 
 // ---------------- Step 3: hum + wand ----------------
 const mic = new MicRecorder();
-let clickSynth;
+const ticks = {};
+// Plays a metronome tick at `time` and returns the samples played (the count-in measures latency with them).
 function click(time, accent) {
   const T = window.Tone;
-  if (!clickSynth) clickSynth = new T.Synth({ oscillator: { type: 'square' }, envelope: { attack: 0.001, decay: 0.04, sustain: 0, release: 0.01 }, volume: -14 }).toDestination();
-  clickSynth.triggerAttackRelease(accent ? 1760 : 1175, 0.03, time);
+  const ctx = T.getContext().rawContext;
+  const k = `${ctx.sampleRate}${accent ? 'a' : ''}`;
+  if (!ticks[k]) {
+    const data = makeTick(ctx.sampleRate, accent);
+    const buf = ctx.createBuffer(1, data.length, ctx.sampleRate);
+    buf.copyToChannel(data, 0);
+    ticks[k] = { data, buf };
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = ticks[k].buf;
+  T.connect(src, T.getDestination());
+  src.onended = () => src.disconnect();
+  src.start(time);
+  return ticks[k].data;
+}
+
+// The count-in clicks come back through the mic when the speakers are on: their delay is this device's
+// real round-trip latency. Saved per mic and output, used for this take and every later one.
+function measureCountIn(clicks, spb) {
+  if (spb < 0.4) return; // above 150 BPM a beat is shorter than a slow Bluetooth delay: can't tell beats apart
+  const maxLag = Math.min(0.5, spb - 0.05);
+  const from = clicks[0].t - 0.01;
+  const rec = mic.slice(from, clicks[clicks.length - 1].t + maxLag + 0.03);
+  const found = findDelay(rec, mic.sr, from, clicks, maxLag);
+  rt.lastSync = found && { ms: Math.round(found.delay * 1000), score: Math.round(found.score * 100) / 100, ok: trustworthy(found) };
+  if (rt.lastSync && rt.lastSync.ok) remember(mic.ctx, mic.stream, found.delay);
 }
 
 function renderHumTitle() {
@@ -379,7 +405,8 @@ async function onRecord() {
   const now = T.now() + 0.15;
   const winStart = now + 4 * spb;
   const winEnd = winStart + bars * 4 * spb;
-  for (let b = 0; b < 4; b++) click(now + b * spb, b === 0);
+  const countIn = [];
+  for (let b = 0; b < 4; b++) countIn.push({ t: now + b * spb, ref: click(now + b * spb, b === 0) });
   for (let b = 0; b < bars * 4; b++) click(winStart + b * spb, b % 4 === 0);
   mic.start();
   setRecUi('countin', '4');
@@ -389,10 +416,15 @@ async function onRecord() {
     const t = ctx.currentTime;
     if (t < winStart) { setRecUi('countin', String(Math.max(1, Math.ceil((winStart - t) / spb)))); requestAnimationFrame(tick); return; }
     if (t < winEnd) { setRecUi('recording', `${Math.ceil((winEnd - t) / spb)}`); requestAnimationFrame(tick); return; }
-    setTimeout(async () => {
-      const samples = mic.stop(winStart, winEnd);
-      if (state.playAlong) await player.stop();
-      analyse(samples, mic.sr, { bars, aligned: true });
+    setTimeout(() => {
+      try { measureCountIn(countIn, spb); } catch (e) { /* keep the previous latency */ }
+      // The take ends `latency` after the window, so wait until the mic has delivered that much.
+      const wait = Math.max(0, winEnd + mic.latency().sec + 0.1 - ctx.currentTime);
+      setTimeout(async () => {
+        const samples = mic.stop(winStart, winEnd);
+        if (state.playAlong) await player.stop();
+        analyse(samples, mic.sr, { bars, aligned: true });
+      }, wait * 1000);
     }, 180);
   };
   requestAnimationFrame(tick);

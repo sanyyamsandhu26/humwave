@@ -1,4 +1,5 @@
 // Microphone capture with timing that lines up with the app's clock (for count-in recording).
+import { latencyFor } from './latency.js';
 
 // Runs on the audio thread: collects mic samples into 2048-sample chunks stamped with the audio clock.
 const WORKLET_CODE = `
@@ -53,15 +54,14 @@ export class MicRecorder {
     this.proc = window.Tone.getContext().createAudioWorkletNode('humwave-mic', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
     this.silent = ctx.createGain();
     this.silent.gain.value = 0;
-    const lat = ctx.baseLatency || 0;
     this.proc.port.onmessage = ({ data }) => {
       const d = data.d;
       let sum = 0;
       for (let i = 0; i < d.length; i += 4) sum += d[i] * d[i];
       this.level = Math.sqrt(sum / (d.length / 4));
       this.onlevel && this.onlevel(this.level);
-      // data.t is when the first sample of this chunk reached the audio clock.
-      if (this.recording) this.chunks.push({ t: data.t - lat, data: d });
+      // data.t is when the first sample of this chunk reached the audio clock (latency is taken off in stop()).
+      if (this.recording) this.chunks.push({ t: data.t, data: d });
     };
     this.source.connect(this.proc);
     this.proc.connect(this.silent);
@@ -73,22 +73,37 @@ export class MicRecorder {
     this.recording = true;
   }
 
-  // Returns samples from `from` to `to` (audio clock seconds). Without times, returns everything.
-  stop(from = null, to = null) {
-    this.recording = false;
-    if (!this.chunks.length) return new Float32Array(0);
+  // How late this mic hears what the app plays (seconds): measured on this device, or the browser's estimate.
+  latency() { return latencyFor(this.ctx, this.stream); }
+
+  // Raw mic samples heard from `from` to `to` (audio clock seconds, no latency shift). Keeps recording.
+  slice(from, to) {
     const sr = this.sr;
-    const first = this.chunks[0].t;
-    const start = from ?? first;
-    const end = to ?? (this.chunks[this.chunks.length - 1].t + this.chunks[this.chunks.length - 1].data.length / sr);
-    const out = new Float32Array(Math.max(0, Math.round((end - start) * sr)));
+    const out = new Float32Array(Math.max(0, Math.round((to - from) * sr)));
     this.chunks.forEach((c) => {
-      const off = Math.round((c.t - start) * sr);
+      const off = Math.round((c.t - from) * sr);
       for (let i = 0; i < c.data.length; i++) {
         const j = off + i;
         if (j >= 0 && j < out.length) out[j] = c.data[i];
       }
     });
+    return out;
+  }
+
+  // Stops and returns what was sung between `from` and `to` (audio clock seconds). The window moves later
+  // by the round-trip latency: the singer hears the click late, and the mic hears the singer late.
+  // Without times, returns everything.
+  stop(from = null, to = null) {
+    this.recording = false;
+    if (!this.chunks.length) return new Float32Array(0);
+    let out;
+    if (from == null) {
+      const last = this.chunks[this.chunks.length - 1];
+      out = this.slice(this.chunks[0].t, to ?? last.t + last.data.length / this.sr);
+    } else {
+      const lat = this.latency().sec;
+      out = this.slice(from + lat, to + lat);
+    }
     this.chunks = [];
     return out;
   }
