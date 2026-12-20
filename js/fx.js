@@ -46,6 +46,51 @@ function magnet(e) {
   magnetEl = t;
 }
 
+// ---------- Step path: the rail fills to the next step, and the step on screen is underlined ----------
+// Only reads the classes main.js already sets on .step-pill (done / active) and which panel is visible.
+(function stepPath() {
+  const nav = document.getElementById('steps');
+  const rail = nav && nav.querySelector('.step-rail');
+  if (!rail) return;
+  const pills = [...nav.querySelectorAll('.step-pill')];
+  let lastTo = -1;
+  const centre = (p) => {
+    const n = p.querySelector('.sp-node') || p;
+    const r = n.getBoundingClientRect(), nr = nav.getBoundingClientRect();
+    return { x: r.left + r.width / 2 - nr.left, y: r.top + r.height / 2 - nr.top };
+  };
+  function layout() {
+    if (!nav.offsetWidth) return;
+    const a = centre(pills[0]), b = centre(pills[pills.length - 1]);
+    rail.style.left = `${a.x}px`; rail.style.width = `${b.x - a.x}px`; rail.style.top = `${a.y}px`; rail.style.right = 'auto';
+    let i = pills.findIndex((p) => p.classList.contains('active'));
+    if (i < 0) i = pills.map((p) => p.classList.contains('done')).lastIndexOf(true);
+    const to = i < 0 ? 0 : centre(pills[i]).x - a.x;
+    nav.style.setProperty('--rail-to', `${Math.max(0, to)}px`);
+    if (lastTo >= 0 && to > lastTo + 1 && !reduce.matches) {
+      nav.classList.remove('surge'); void nav.offsetWidth; nav.classList.add('surge');
+      setTimeout(() => nav.classList.remove('surge'), 950);
+    }
+    lastTo = to;
+  }
+  const mo = new MutationObserver(layout);
+  pills.forEach((p) => mo.observe(p, { attributes: true, attributeFilter: ['class'] }));
+  window.addEventListener('resize', layout, { passive: true });
+  if (window.ResizeObserver) new ResizeObserver(layout).observe(nav);
+  requestAnimationFrame(layout);
+
+  // Scroll spy: the pill whose panel fills most of the screen gets an underline of light.
+  if (!window.IntersectionObserver) return;
+  const ratios = new Map();
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((en) => ratios.set(en.target.dataset.step, en.intersectionRect.height));
+    let best = null, bestV = 0;
+    ratios.forEach((v, k) => { if (v > bestV) { bestV = v; best = k; } });
+    pills.forEach((p) => p.classList.toggle('in-view', p.dataset.step === best));
+  }, { threshold: [0, .15, .3, .5, .75, 1] });
+  document.querySelectorAll('.panel[data-step]').forEach((p) => io.observe(p));
+})();
+
 // ---------- Click splash: a ring plus a burst of droplets from the click point ----------
 let layer = null;
 function fxLayer() {
