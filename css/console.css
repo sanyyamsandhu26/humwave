@@ -1,0 +1,229 @@
+/* ---------- Transport console: the top bar's Play, tempo/key capsule, history, File and FL Studio ----------
+   A calm top bar (round-table direction): one strong action (Play), one capsule for the song's tempo and key,
+   then quiet icon tools. Each control moves in its own way:
+   Play: the icon charges an orbit on hover, morphs play -> stop, and the dock sends one ripple per beat.
+   BPM: a metronome swings at the song's tempo. Key: a tuning fork's tines ring and send out a tone.
+   Undo/redo: arrows lean back or forward, and spin a full turn when used. Versions: the clock runs backwards.
+   File: the folder lid lifts, and stays open with its menu unfolding item by item.
+   FL Studio: a plug sends signal arcs (continuous while connected).
+   CPU budget: no backdrop-filter; motion is transform and opacity; --beat comes from js/fx.js. */
+
+.topbar { background: linear-gradient(180deg, rgba(10, 12, 20, .97), rgba(7, 8, 13, .94)); backdrop-filter: none; -webkit-backdrop-filter: none; }
+/* A signal line under the bar that stretches with the song's level (--lvl from fx.js). */
+.topbar::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--cyan) 30%, var(--violet) 60%, var(--pink) 80%, transparent);
+  transform: scaleX(calc(.08 + var(--lvl, 0) * .92)); opacity: calc(.25 + var(--lvl, 0) * .75); transition: opacity .3s; }
+
+.console { --beat: .6s; margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+@media (max-width: 1400px) and (min-width: 761px) {
+  .topbar { gap: 10px 16px; } .topbar .steps { margin-left: auto; }
+  .console { width: 100%; margin-left: 0; } .console .menu-wrap { margin-left: auto; }
+}
+.console svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.console svg * { transform-box: view-box; }
+
+/* ===== Play dock ===== */
+.play-dock { position: relative; display: inline-flex; isolation: isolate; }
+.pd-wave { position: absolute; left: 4px; top: 50%; width: 32px; height: 32px; margin-top: -16px; border-radius: 50%;
+  border: 2px solid var(--cyan); opacity: 0; pointer-events: none; z-index: -1; }
+.play-dock:has(.playing) .pd-wave { animation: pd-ripple calc(var(--beat) * 2) cubic-bezier(.2, .6, .3, 1) infinite; }
+.play-dock:has(.playing) .pd-wave.w2 { animation-delay: var(--beat); }
+@keyframes pd-ripple { 0% { opacity: .8; transform: scale(.9); } 100% { opacity: 0; transform: scale(2.6); } }
+
+.btn-play { position: relative; display: inline-flex; align-items: center; gap: 9px; height: 40px; padding: 0 18px 0 5px; border-radius: 999px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--cyan) 70%, transparent); color: #e9fdff; font-weight: 600; letter-spacing: .3px; white-space: nowrap;
+  background: radial-gradient(60px 40px at 18px 50%, rgba(94, 242, 255, .28), transparent 70%), linear-gradient(180deg, #112330, #0a141c);
+  box-shadow: 0 0 0 1px rgba(94, 242, 255, .08) inset, 0 6px 22px -10px rgba(94, 242, 255, .7);
+  transition: transform .3s var(--spring), box-shadow .3s ease, border-color .2s, color .2s; }
+.btn-play:hover { box-shadow: 0 0 0 1px rgba(94, 242, 255, .2) inset, 0 0 26px -4px rgba(94, 242, 255, .7); }
+.btn-play:active { transform: scale(.94); }
+.btn-play:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+.pl-ico { width: 30px; height: 30px; flex: none; border-radius: 50%; background: var(--cyan); color: #04121a; box-shadow: 0 0 14px rgba(94, 242, 255, .7);
+  transition: transform .4s var(--spring), background .25s, box-shadow .25s; }
+.btn-play .pl-ico { stroke-width: 0; }
+.pl-ico .tri, .pl-ico .sq { fill: currentColor; transform-origin: 12px 12px; transition: transform .45s var(--spring), opacity .2s; }
+.pl-ico .sq { opacity: 0; transform: scale(.3) rotate(-90deg); }
+.pl-ico .orb { stroke: #fff; stroke-width: 1.6; fill: none; stroke-dasharray: 54; stroke-dashoffset: 54; opacity: 0; transform-origin: 12px 12px; transform: rotate(-90deg) scale(1.55); }
+.btn-play:hover .pl-ico .tri { transform: translateX(1.5px) scale(1.08); }
+.btn-play:hover .pl-ico .orb { opacity: .9; animation: pl-charge .7s cubic-bezier(.3, .7, .2, 1) forwards; }
+@keyframes pl-charge { to { stroke-dashoffset: 0; } }
+.pl-label { position: relative; }
+/* Playing: the triangle folds into a stop square, the button floods cyan and leans on the bass. */
+.btn-play.playing { color: #04121a; border-color: var(--cyan); background: linear-gradient(180deg, #7ff6ff, #2fd6e6);
+  box-shadow: 0 0 calc(14px + var(--bass, 0) * 30px) rgba(94, 242, 255, .75); transform: scale(calc(1 + var(--bass, 0) * .05)); }
+.btn-play.playing .pl-ico { background: #04121a; color: var(--cyan); box-shadow: none; }
+.btn-play.playing .pl-ico .tri { opacity: 0; transform: scale(.3) rotate(90deg); }
+.btn-play.playing .pl-ico .sq { opacity: 1; transform: none; }
+.btn-play.playing:hover .pl-ico .orb { opacity: 0; }
+/* Loading: amber, with a dashed orbit turning round the icon. */
+.btn-play.loading { color: var(--amber); border-color: var(--amber); background: linear-gradient(180deg, #2a1d0e, #140e07); box-shadow: 0 0 20px -6px rgba(255, 179, 92, .7); }
+.btn-play.loading .pl-ico { background: var(--amber); color: #1d1205; box-shadow: 0 0 14px rgba(255, 179, 92, .7); }
+.btn-play.loading .pl-ico .tri { opacity: .35; }
+.btn-play.loading .pl-ico .orb { opacity: 1; stroke: var(--amber); stroke-dasharray: 4 5; stroke-dashoffset: 0; animation: pl-orbit 1s linear infinite; }
+@keyframes pl-orbit { from { transform: rotate(0) scale(1.55); } to { transform: rotate(360deg) scale(1.55); } }
+
+/* ===== Tempo / key capsule ===== */
+.tempo-cap { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px 0 12px; border-radius: 999px;
+  border: 1px solid var(--line2); background: linear-gradient(180deg, #121624, #0b0e17); box-shadow: 0 1px 0 rgba(255, 255, 255, .04) inset;
+  transition: border-color .2s, box-shadow .25s; }
+.tempo-cap:focus-within { border-color: color-mix(in srgb, var(--violet) 70%, transparent); box-shadow: 0 0 18px -6px rgba(185, 140, 255, .7); }
+.tempo-cap .mini { gap: 6px; color: var(--muted); position: relative; }
+.cap-lbl { font-size: 10px; font-weight: 600; letter-spacing: 1.6px; text-transform: uppercase; }
+.cap-sep { width: 1px; height: 18px; background: var(--line2); }
+.tempo-cap input, .tempo-cap select { background: transparent; border: none; border-radius: 8px; padding: 3px 4px; color: var(--text);
+  font-weight: 600; font-size: 15px; font-variant-numeric: tabular-nums; cursor: pointer; transition: background .2s, transform .3s var(--spring); }
+.tempo-cap select option { background: #121624; color: var(--text); }
+.tempo-cap input:hover, .tempo-cap select:hover { background: rgba(255, 255, 255, .05); }
+.tempo-cap input:focus, .tempo-cap select:focus { outline: none; background: rgba(185, 140, 255, .12); }
+.tempo-cap .mini input[type=number] { width: 52px; cursor: text; }
+.tempo-cap input::-webkit-inner-spin-button { opacity: 0; transition: opacity .2s; }
+.cap-bpm:hover input::-webkit-inner-spin-button, .cap-bpm input:focus::-webkit-inner-spin-button { opacity: .6; }
+#scale, #key { field-sizing: content; }
+#scale { font-size: 13px; font-weight: 500; color: var(--muted); max-width: 120px; }
+#scale:hover, #scale:focus { color: var(--text); }
+
+/* BPM: a metronome whose arm swings at the song's tempo (on hover, and all the time while the song plays). */
+.metro { width: 18px; height: 18px; color: var(--amber); }
+.metro .body { fill: rgba(255, 179, 92, .12); }
+.metro .arm circle { fill: currentColor; stroke: none; }
+.metro .arm { transform-origin: 12px 17px; transform: rotate(-14deg); transition: transform .4s var(--spring); }
+.cap-bpm:hover .metro .arm, .console:has(.btn-play.playing) .metro .arm { animation: metro-swing calc(var(--beat) * 2) ease-in-out infinite; }
+@keyframes metro-swing { 0%, 100% { transform: rotate(-24deg); } 50% { transform: rotate(24deg); } }
+.cap-bpm.struck input { animation: cap-bump .5s var(--spring); }
+@keyframes cap-bump { 30% { transform: scale(1.22); color: var(--amber); } }
+
+/* Key: a tuning fork; hover makes the tines shiver, a change strikes it and a tone ring leaves it. */
+.fork { width: 18px; height: 18px; color: var(--violet); }
+.fork .tine { transform-origin: 12px 14px; }
+.cap-key:hover .fork .t1 { animation: fork-l .08s linear infinite alternate; }
+.cap-key:hover .fork .t2 { animation: fork-r .08s linear infinite alternate; }
+@keyframes fork-l { to { transform: translateX(-.9px); } }
+@keyframes fork-r { to { transform: translateX(.9px); } }
+.cap-key::after { content: ''; position: absolute; left: 0; top: 50%; width: 18px; height: 18px; margin-top: -9px; border-radius: 50%;
+  border: 2px solid var(--violet); opacity: 0; pointer-events: none; }
+.cap-key.struck::after { animation: fork-tone .8s ease-out; }
+.cap-key.struck .fork .t1 { animation: fork-l .05s linear 10 alternate; }
+.cap-key.struck .fork .t2 { animation: fork-r .05s linear 10 alternate; }
+.cap-key.struck select, .cap-key.struck + #scale { animation: cap-bump .5s var(--spring); }
+@keyframes fork-tone { from { opacity: .9; transform: scale(.6); } to { opacity: 0; transform: scale(3.2); } }
+
+/* ===== Quiet icon tools ===== */
+.console .btn { height: 36px; min-width: 36px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  border-radius: 12px; background: rgba(13, 16, 24, .9); color: var(--muted); transition: color .2s, border-color .2s, box-shadow .25s, transform .3s var(--spring); }
+.console .btn:hover:not(:disabled) { color: var(--text); }
+.console .btn svg { width: 18px; height: 18px; flex: none; }
+.console .btn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.btn-lbl { font-size: 13px; }
+
+/* Undo / redo lean back or forward, and spin a full turn when used. */
+.hist-btns { gap: 6px; }
+.btn.hist { width: 36px; padding: 0; font-size: inherit; }
+.btn.hist:disabled { opacity: .32; }
+.btn.hist svg { transition: transform .35s var(--spring); }
+.btn.hist:not(:disabled):hover, #redoBtn:not(:disabled):hover { transform: none; }
+#undoBtn:not(:disabled):hover { --accent: var(--cyan); border-color: var(--cyan); }
+#redoBtn:not(:disabled):hover { --accent: var(--violet); border-color: var(--violet); }
+#undoBtn:not(:disabled):hover svg { transform: rotate(-28deg) translateX(-1px); }
+#redoBtn:not(:disabled):hover svg { transform: rotate(28deg) translateX(1px); }
+#undoBtn .head, #redoBtn .head { transition: transform .3s var(--spring); }
+#undoBtn:not(:disabled):hover .head { transform: translateX(-1.5px); }
+#redoBtn:not(:disabled):hover .head { transform: translateX(1.5px); }
+#undoBtn.spun svg { animation: hist-spin-back .6s cubic-bezier(.2, .8, .25, 1); }
+#redoBtn.spun svg { animation: hist-spin-fwd .6s cubic-bezier(.2, .8, .25, 1); }
+@keyframes hist-spin-back { from { transform: rotate(0); } to { transform: rotate(-360deg); } }
+@keyframes hist-spin-fwd { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+
+/* Versions: a clock whose hands run backwards (time travel); clicking warps the whole dial. */
+.btn-ver { --accent: var(--green); }
+.btn-ver:hover { border-color: color-mix(in srgb, var(--green) 70%, transparent); }
+.btn-ver .hand { transform-origin: 12px 12px; }
+.btn-ver .back { color: var(--green); }
+.btn-ver:hover .h-min { animation: clock-back .7s linear infinite; }
+.btn-ver:hover .h-hr { animation: clock-back 4.2s linear infinite; }
+@keyframes clock-back { to { transform: rotate(-360deg); } }
+.btn-ver.warp svg { animation: ver-warp .85s cubic-bezier(.2, .8, .25, 1); }
+@keyframes ver-warp { 0% { transform: none; } 45% { transform: rotate(-200deg) scale(.7); opacity: .6; } 100% { transform: rotate(-360deg) scale(1); } }
+
+/* Saved: a green light; on each save a ring draws round it. */
+.saved-state { position: relative; }
+.saved-state::after { content: ''; position: absolute; left: -3px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%;
+  border: 1.5px solid var(--green); opacity: 0; pointer-events: none; }
+.saved-state.flash::after { animation: saved-ring 1s ease-out; }
+@keyframes saved-ring { from { opacity: 1; transform: scale(.4); } to { opacity: 0; transform: scale(2.2); } }
+
+/* File: the folder lid lifts on hover, stays open while the menu is open. */
+.btn-file { --accent: var(--amber); }
+.btn-file .lid { fill: rgba(255, 179, 92, .14); transform-origin: 3px 19.5px; transition: transform .35s var(--spring), fill .2s; }
+.btn-file:hover, .btn-file.open { border-color: color-mix(in srgb, var(--amber) 70%, transparent); color: var(--text); }
+.btn-file:hover .lid, .btn-file.open .lid { transform: skewX(-14deg) translateY(-2px) scaleY(.82); fill: rgba(255, 179, 92, .35); }
+.btn-file .back { color: var(--amber); }
+.console .menu { top: calc(100% + 8px); border-radius: 14px; padding: 6px; background: linear-gradient(180deg, #151a2a, #0e1220);
+  border-color: color-mix(in srgb, var(--amber) 35%, var(--line2)); box-shadow: 0 18px 50px -10px rgba(0, 0, 0, .7), 0 0 30px -12px rgba(255, 179, 92, .4); }
+.console .menu:not([hidden]) { animation: menu-drop .32s var(--spring); transform-origin: top right; }
+@keyframes menu-drop { from { opacity: 0; transform: translateY(-8px) scaleY(.6); } to { opacity: 1; transform: none; } }
+.console .menu button { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 10px; transition: background .2s, transform .25s var(--spring), color .2s; }
+.console .menu button::before { content: attr(data-glyph); width: 20px; text-align: center; font-size: 14px; color: var(--g, var(--muted)); transition: transform .3s var(--spring); }
+.console .menu button[data-act=new] { --g: var(--cyan); } .console .menu button[data-act=new]::before { content: '✦'; }
+.console .menu button[data-act=save] { --g: var(--green); } .console .menu button[data-act=save]::before { content: '⤓'; }
+.console .menu button[data-act=open] { --g: var(--amber); } .console .menu button[data-act=open]::before { content: '⤒'; }
+.console .menu button[data-act=wav] { --g: var(--pink); } .console .menu button[data-act=wav]::before { content: '∿'; }
+.console .menu button[data-act=stemwavs] { --g: var(--violet); } .console .menu button[data-act=stemwavs]::before { content: '≋'; }
+.console .menu button[data-act=midi] { --g: #7c6cff; } .console .menu button[data-act=midi]::before { content: '♪'; }
+.console .menu button:hover { background: color-mix(in srgb, var(--g) 12%, transparent); transform: translateX(3px); }
+.console .menu button:hover::before { transform: scale(1.35); }
+.console .menu:not([hidden]) button { animation: menu-item .38s var(--spring) backwards; }
+.console .menu button:nth-of-type(2) { animation-delay: 35ms !important; } .console .menu button:nth-of-type(3) { animation-delay: 70ms !important; }
+.console .menu button:nth-of-type(4) { animation-delay: 105ms !important; } .console .menu button:nth-of-type(5) { animation-delay: 140ms !important; }
+.console .menu button:nth-of-type(6) { animation-delay: 175ms !important; }
+@keyframes menu-item { from { opacity: 0; transform: translateY(-6px) translateX(8px); } to { opacity: 1; transform: none; } }
+
+/* FL Studio: a plug that sends signal arcs on hover, steadily while connected, and a burst on click. */
+.btn-fl { --accent: var(--green); }
+.btn-fl:hover { border-color: color-mix(in srgb, var(--green) 60%, transparent); }
+.fl-plug { position: relative; width: 14px; height: 14px; display: inline-grid; place-items: center; }
+.fl-plug .sig { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--green); opacity: 0; pointer-events: none; }
+.btn-fl:hover .sig, .btn-fl:has(.dot.on) .sig { animation: fl-sig 1.6s ease-out infinite; }
+.btn-fl .sig.s2 { animation-delay: .8s !important; }
+.btn-fl.beam .sig { animation: fl-sig .7s ease-out 1 !important; }
+@keyframes fl-sig { from { opacity: .9; transform: scale(.5); } to { opacity: 0; transform: scale(2.4); } }
+.btn-fl .dot { transition: transform .3s var(--spring); }
+.btn-fl:hover .dot { transform: scale(1.3); }
+
+/* Narrower desktops: the tools drop their words (tooltips still name them). */
+@media (max-width: 1700px) {
+  .console .btn .btn-lbl, .saved-state .btn-lbl { display: none; }
+  .console .btn { padding: 0; width: 36px; }
+  .saved-state { width: 10px; justify-content: center; }
+}
+
+/* Phones: three calm rows. Brand + history + FL; the step path; then Play, the capsule and File. */
+@media (max-width: 760px) {
+  .topbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px 8px; padding: 8px 10px; align-items: center;
+    grid-template-areas: "brand brand hist fl" "steps steps steps steps" "play tempo tempo file"; }
+  .console, .topbar .console { display: contents; }
+  .brand { grid-area: brand; min-width: 0; gap: 8px; }
+  .brand .live-eq { display: none; }
+  .project-name { flex: 1; min-width: 0; width: auto; }
+  .steps { grid-area: steps; }
+  .play-dock { grid-area: play; }
+  .tempo-cap { grid-area: tempo; min-width: 0; padding: 0 4px 0 9px; gap: 5px; }
+  .hist-btns { grid-area: hist; gap: 4px; }
+  .menu-wrap { grid-area: file; }
+  .btn-fl { grid-area: fl; }
+  .btn-play { width: 40px; padding: 0; justify-content: center; }
+  .pl-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .cap-lbl, .cap-sep { display: none; }
+  .tempo-cap .mini input[type=number] { width: 40px; }
+  .tempo-cap select { padding: 3px 1px; }
+  #key { width: 42px; }
+  #scale { min-width: 0; flex: 1; max-width: none; font-size: 12px; }
+  .console .btn, .btn.hist { width: 34px; min-width: 34px; height: 34px; }
+  .saved-state { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pd-wave, .cap-key::after, .fl-plug .sig, .pl-ico .orb { display: none; }
+  .metro .arm, .fork .tine, .btn-ver .hand, .btn.hist svg, .btn-file .lid { animation: none !important; }
+  .btn-play.playing { transform: none; }
+  .topbar::after { transform: none; opacity: .3; }
+}
