@@ -105,6 +105,28 @@ export function loadSampleSet(dir, onProgress) {
   return entry.promise;
 }
 
+// Where a recording's attack is over (the bow is moving, the air column is speaking): the first 5 ms
+// window that reaches 80 % of the note's early peak. A slurred note starts here, so it has no new attack.
+const attackEnds = new WeakMap();
+function attackEnd(buf) {
+  if (attackEnds.has(buf)) return attackEnds.get(buf);
+  const x = buf.getChannelData(0);
+  const sr = buf.sampleRate;
+  const win = Math.round(sr * 0.005);
+  const span = Math.min(x.length, Math.round(sr * 0.8));
+  const env = [];
+  for (let i = 0; i + win <= span; i += win) {
+    let s = 0;
+    for (let k = i; k < i + win; k++) s += x[k] * x[k];
+    env.push(Math.sqrt(s / win));
+  }
+  const peak = Math.max(...env, 1e-9);
+  const k = env.findIndex((e) => e >= peak * 0.8);
+  const t = Math.min(0.3, Math.max(0.03, (k < 0 ? 0 : k) * 0.005));
+  attackEnds.set(buf, t);
+  return t;
+}
+
 export class DeepSampler {
   // data from loadSampleSet; output is a Tone node (or native AudioNode) to connect into.
   constructor(data, output, opts = {}) {
@@ -169,6 +191,17 @@ export class DeepSampler {
     const mute = this.opts.mute || opts.mute;
     if (mute) dur = Math.min(dur, 0.4); // a palm-muted string dies quickly
 
+    // Legato (solo strings, winds, brass): one bow or one breath plays one note at a time. When a long note
+    // starts as the last one ends, a player slurs: the old pitch stops at once and the new one arrives
+    // already sounding, with no new bow or tongue attack. Without this, every note of a hummed melody
+    // re-attacked while the previous one rang on under it (two violins instead of one).
+    // Held notes under a moving line (the old note ends well after this one starts) and chords stay as they are.
+    const prev = this.last;
+    const slur = !!(meta.legato && art === "long" && prev && !prev.ended && prev.m !== m
+      && time > prev.start + 0.05 && time >= prev.off - 0.12 && time <= prev.off + 0.06
+      && Math.abs(m - prev.m) <= 12);
+    if (slur) this._stop(prev, time, 0.12, true);
+
     // A string can only ring once: cut the same pitch if it is still sounding.
     const old = this.ringing.get(m);
     if (old && !meta.overlap) this._stop(old, time, 0.025);
@@ -199,6 +232,10 @@ export class DeepSampler {
       const glideT = Math.min(0.09, dur * 0.3);
       pr.setValueAtTime(rate(cents + slide * 100), time);
       pr.linearRampToValueAtTime(rate(cents), time + glideT);
+    } else if (slur && expressive && Math.abs(m - prev.m) >= 3) {
+      // A string player's shift on a wider slur: a quick, light slide in from a third of the way back.
+      pr.setValueAtTime(rate(cents + (prev.m - m) * 33), time);
+      pr.linearRampToValueAtTime(rate(cents), time + 0.045);
     }
     let lfo = null, lfoGain = null;
     const vib = expressive && (opts.vib || (meta.autoVibrato && dur >= 0.6));
@@ -220,7 +257,8 @@ export class DeepSampler {
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, time);
-    g.gain.linearRampToValueAtTime(level, time + (meta.attack ?? 0.002));
+    // A slurred note fades in under the old one (a 40 ms crossfade) instead of a fresh attack.
+    g.gain.linearRampToValueAtTime(level, time + (slur ? 0.04 : meta.attack ?? 0.002));
     if (mute) g.gain.setTargetAtTime(level * 0.15, time + 0.02, 0.07); // the palm damps the string right away
     const cut = mute ? 1500 + vel * 1200 : z.cut;
     if (cut) {
@@ -230,11 +268,13 @@ export class DeepSampler {
       src.connect(lp).connect(g);
     } else src.connect(g);
     g.connect(this.out);
-    src.start(time, z.offset || 0);
+    // Slurred notes start past the recording's attack, where the note is already speaking.
+    src.start(time, (z.offset || 0) + (slur ? attackEnd(z.buf) : 0));
 
-    const voice = { src, g, lfo, start: time, m, level, hold: mute ? level * 0.2 : level, ended: false };
+    const voice = { src, g, lfo, start: time, off: time + dur, m, level, hold: mute ? level * 0.2 : level, ended: false };
     this.voices.add(voice);
     this.ringing.set(m, voice);
+    this.last = voice;
     src.onended = () => {
       voice.ended = true;
       this.voices.delete(voice);
@@ -265,9 +305,10 @@ export class DeepSampler {
     }
   }
 
-  _stop(voice, when, tau) {
+  // force: also cut a note that is already in its release (a slur ends the old note's ring-out at once).
+  _stop(voice, when, tau, force = false) {
     if (!voice || voice.ended) return;
-    if (voice.stopAt != null && voice.stopAt <= when) return;
+    if (voice.stopAt != null && voice.stopAt <= when && !force) return;
     voice.stopAt = when;
     const g = voice.g.gain;
     try {

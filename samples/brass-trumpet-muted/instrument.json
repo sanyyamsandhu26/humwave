@@ -1,1 +1,1 @@
-{ "title": "Trumpet, straight mute (VSCO 2 CE)", "source": "https://github.com/sgossner/VSCO-2-CE", "license": "CC0 1.0", "gain": 1.75, "velCurve": 1.2, "release": 0.25, "polyphony": 6 }
+{ "title": "Trumpet, straight mute (VSCO 2 CE)", "source": "https://github.com/sgossner/VSCO-2-CE", "license": "CC0 1.0", "gain": 1.75, "velCurve": 1.2, "legato": true, "release": 0.25, "polyphony": 6 }
