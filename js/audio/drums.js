@@ -43,47 +43,97 @@ export function createKit(kitId) {
   const mk = (n) => { nodes.push(n); return n; };
   const guard = {};
   const safe = (key, time) => { const t = Math.max(time, (guard[key] || 0) + 0.003); guard[key] = t; return t; };
+  // Each drum voice is built the first time its note plays: a song that never hits the cowbell or the
+  // crash no longer keeps those synths (and their never-ending Tone signals) running.
+  // In an offline render (export) everything is built up front: Tone.Offline hands the global context back
+  // to the live one while it renders, so a voice built mid-render would land in the wrong context.
+  const ctx = T.getContext();
+  const lazies = [];
+  const lazy = (build) => { let v = null; const get = () => v || (v = build()); lazies.push(get); return get; };
+  // Small, repeatable per-hit variation (no drummer hits the same way twice): no machine-gun hats.
+  let seed = 0x2f6e2b1;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const jit = (amt) => 1 + (rnd() * 2 - 1) * amt;
 
-  // Kick: pitched sine drop, a touch of drive.
-  const kickDrive = mk(new T.Distortion({ distortion: 0.3 + cfg.kick.drive * 0.6, wet: cfg.kick.drive }));
-  const kick = mk(new T.MembraneSynth({ pitchDecay: 0.045, octaves: cfg.kick.oct, oscillator: { type: 'sine' }, envelope: { attack: 0.001, decay: cfg.kick.decay, sustain: 0, release: 0.1 }, volume: 2 }));
-  kick.chain(kickDrive, bus);
-  // Snare: tone + noise.
-  const snTone = mk(new T.MembraneSynth({ pitchDecay: 0.02, octaves: 1.5, envelope: { attack: 0.001, decay: 0.12, sustain: 0, release: 0.05 }, volume: -8 }));
-  const snHp = mk(new T.Filter({ type: 'highpass', frequency: cfg.snare.hp }));
-  const snNoise = mk(new T.NoiseSynth({ noise: { type: 'white' }, envelope: { attack: 0.001, decay: cfg.snare.noise, sustain: 0, release: 0.03 }, volume: -4 }));
-  snTone.connect(bus); snNoise.chain(snHp, bus);
+  // Kick: pitched sine drop, a touch of drive. Soft kicks have less beater click (a smaller pitch sweep).
+  const kick = lazy(() => {
+    const drive = mk(new T.Distortion({ context: ctx, distortion: 0.3 + cfg.kick.drive * 0.6, wet: cfg.kick.drive }));
+    const s = mk(new T.MembraneSynth({ context: ctx, pitchDecay: 0.045, octaves: cfg.kick.oct, oscillator: { type: 'sine' }, envelope: { attack: 0.001, decay: cfg.kick.decay, sustain: 0, release: 0.1 }, volume: 2 }));
+    s.chain(drive, bus);
+    return s;
+  });
+  // Snare: tone + wires (noise). A ghost note is a light stick: mostly the drum's tone, with a little short,
+  // dark wire buzz. A backbeat or an accent drives the wires: louder, brighter and ringing longer.
+  const snare = lazy(() => {
+    const tone = mk(new T.MembraneSynth({ context: ctx, pitchDecay: 0.02, octaves: 1.5, envelope: { attack: 0.001, decay: 0.12, sustain: 0, release: 0.05 }, volume: -8 }));
+    const hp = mk(new T.Filter({ context: ctx, type: 'highpass', frequency: cfg.snare.hp }));
+    const lp = mk(new T.Filter({ context: ctx, type: 'lowpass', frequency: 20000, Q: 0.7 }));
+    const noise = mk(new T.NoiseSynth({ context: ctx, noise: { type: 'white' }, envelope: { attack: 0.001, decay: cfg.snare.noise, sustain: 0, release: 0.03 }, volume: -4 }));
+    tone.connect(bus); noise.chain(hp, lp, bus);
+    return { tone, noise, lp };
+  });
   // Clap: band-passed noise with quick re-hits.
-  const clBp = mk(new T.Filter({ type: 'bandpass', frequency: cfg.clap.snap ? 2600 : 1500, Q: 1.2 }));
-  const clHp = mk(new T.Filter({ type: 'highpass', frequency: cfg.clap.hp }));
-  const clap = mk(new T.NoiseSynth({ noise: { type: 'white' }, envelope: { attack: 0.001, decay: cfg.clap.decay, sustain: 0, release: 0.05 }, volume: -1 }));
-  clap.chain(clBp, clHp, bus);
-  // Hats: high-passed noise.
-  const hatHp = mk(new T.Filter({ type: 'highpass', frequency: cfg.hat.hp, Q: 0.7 }));
-  const hat = mk(new T.NoiseSynth({ noise: { type: 'white' }, envelope: { attack: 0.001, decay: cfg.hat.decay, sustain: 0, release: 0.02 }, volume: -10 }));
-  hat.chain(hatHp, bus);
-  const ohHp = mk(new T.Filter({ type: 'highpass', frequency: cfg.hat.hp - 1000, Q: 0.7 }));
-  const openHat = mk(new T.NoiseSynth({ noise: { type: 'white' }, envelope: { attack: 0.002, decay: cfg.openHat.decay, sustain: 0, release: 0.1 }, volume: -13 }));
-  openHat.chain(ohHp, bus);
+  const clap = lazy(() => {
+    const bp = mk(new T.Filter({ context: ctx, type: 'bandpass', frequency: cfg.clap.snap ? 2600 : 1500, Q: 1.2 }));
+    const hp = mk(new T.Filter({ context: ctx, type: 'highpass', frequency: cfg.clap.hp }));
+    const s = mk(new T.NoiseSynth({ context: ctx, noise: { type: 'white' }, envelope: { attack: 0.001, decay: cfg.clap.decay, sustain: 0, release: 0.05 }, volume: -1 }));
+    s.chain(bp, hp, bus);
+    return s;
+  });
+  // Hats: high-passed noise. Soft tip strokes are short and thin; hard strokes open up with more body.
+  const hat = lazy(() => {
+    const hp = mk(new T.Filter({ context: ctx, type: 'highpass', frequency: cfg.hat.hp, Q: 0.7 }));
+    const s = mk(new T.NoiseSynth({ context: ctx, noise: { type: 'white' }, envelope: { attack: 0.001, decay: cfg.hat.decay, sustain: 0, release: 0.02 }, volume: -10 }));
+    s.chain(hp, bus);
+    return { s, hp };
+  });
+  const openHat = lazy(() => {
+    const hp = mk(new T.Filter({ context: ctx, type: 'highpass', frequency: cfg.hat.hp - 1000, Q: 0.7 }));
+    const s = mk(new T.NoiseSynth({ context: ctx, noise: { type: 'white' }, envelope: { attack: 0.002, decay: cfg.openHat.decay, sustain: 0, release: 0.1 }, volume: -13 }));
+    s.chain(hp, bus);
+    return s;
+  });
   // Cymbals.
-  const crash = mk(new T.MetalSynth({ envelope: { attack: 0.001, decay: 1.4, release: 0.5 }, harmonicity: 5.1, modulationIndex: 40, resonance: 5000, octaves: 1.5, volume: -24 }));
-  const ride = mk(new T.MetalSynth({ envelope: { attack: 0.001, decay: 0.5, release: 0.2 }, harmonicity: 3.1, modulationIndex: 16, resonance: 7000, octaves: 1, volume: -28 }));
-  crash.connect(bus); ride.connect(bus);
+  const crash = lazy(() => { const s = mk(new T.MetalSynth({ context: ctx, envelope: { attack: 0.001, decay: 1.4, release: 0.5 }, harmonicity: 5.1, modulationIndex: 40, resonance: 5000, octaves: 1.5, volume: -24 })); s.connect(bus); return s; });
+  const ride = lazy(() => { const s = mk(new T.MetalSynth({ context: ctx, envelope: { attack: 0.001, decay: 0.5, release: 0.2 }, harmonicity: 3.1, modulationIndex: 16, resonance: 7000, octaves: 1, volume: -28 })); s.connect(bus); return s; });
   // Toms, rim, congas.
-  const tom = mk(new T.MembraneSynth({ pitchDecay: 0.05, octaves: 2, envelope: { attack: 0.001, decay: 0.35, sustain: 0, release: 0.1 }, volume: -4 }));
-  const rim = mk(new T.MembraneSynth({ pitchDecay: 0.005, octaves: 1, envelope: { attack: 0.001, decay: 0.04, sustain: 0, release: 0.02 }, volume: -10 }));
-  const conga = mk(new T.MembraneSynth({ pitchDecay: 0.015, octaves: 1.2, envelope: { attack: 0.001, decay: 0.2, sustain: 0, release: 0.05 }, volume: -8 }));
-  tom.connect(bus); rim.connect(bus); conga.connect(bus);
+  const tom = lazy(() => { const s = mk(new T.MembraneSynth({ context: ctx, pitchDecay: 0.05, octaves: 2, envelope: { attack: 0.001, decay: 0.35, sustain: 0, release: 0.1 }, volume: -4 })); s.connect(bus); return s; });
+  const rim = lazy(() => { const s = mk(new T.MembraneSynth({ context: ctx, pitchDecay: 0.005, octaves: 1, envelope: { attack: 0.001, decay: 0.04, sustain: 0, release: 0.02 }, volume: -10 })); s.connect(bus); return s; });
+  const conga = lazy(() => { const s = mk(new T.MembraneSynth({ context: ctx, pitchDecay: 0.015, octaves: 1.2, envelope: { attack: 0.001, decay: 0.2, sustain: 0, release: 0.05 }, volume: -8 })); s.connect(bus); return s; });
   // Cowbell, shaker, tambourine.
-  const bellBp = mk(new T.Filter({ type: 'bandpass', frequency: 900, Q: 3 }));
-  const bell = mk(new T.PolySynth(T.Synth, { oscillator: { type: 'square' }, envelope: { attack: 0.001, decay: 0.25, sustain: 0, release: 0.05 }, volume: -14 }));
-  bell.chain(bellBp, bus);
-  const shHp = mk(new T.Filter({ type: 'highpass', frequency: 6000 }));
-  const shaker = mk(new T.NoiseSynth({ noise: { type: 'white' }, envelope: { attack: 0.004, decay: 0.05, sustain: 0, release: 0.02 }, volume: -18 }));
-  shaker.chain(shHp, bus);
-  const tambHp = mk(new T.Filter({ type: 'highpass', frequency: 7000 }));
-  const tamb = mk(new T.NoiseSynth({ noise: { type: 'white' }, envelope: { attack: 0.001, decay: 0.12, sustain: 0, release: 0.05 }, volume: -14 }));
-  tamb.chain(tambHp, bus);
+  const bell = lazy(() => {
+    const bp = mk(new T.Filter({ context: ctx, type: 'bandpass', frequency: 900, Q: 3 }));
+    const s = mk(new T.PolySynth(T.Synth, { context: ctx, oscillator: { type: 'square' }, envelope: { attack: 0.001, decay: 0.25, sustain: 0, release: 0.05 }, volume: -14 }));
+    s.chain(bp, bus);
+    return s;
+  });
+  const shaker = lazy(() => {
+    const hp = mk(new T.Filter({ context: ctx, type: 'highpass', frequency: 6000 }));
+    const s = mk(new T.NoiseSynth({ context: ctx, noise: { type: 'white' }, envelope: { attack: 0.004, decay: 0.05, sustain: 0, release: 0.02 }, volume: -18 }));
+    s.chain(hp, bus);
+    return s;
+  });
+  const tamb = lazy(() => {
+    const hp = mk(new T.Filter({ context: ctx, type: 'highpass', frequency: 7000 }));
+    const s = mk(new T.NoiseSynth({ context: ctx, noise: { type: 'white' }, envelope: { attack: 0.001, decay: 0.12, sustain: 0, release: 0.05 }, volume: -14 }));
+    s.chain(hp, bus);
+    return s;
+  });
+
+  if (ctx.isOffline) lazies.forEach((get) => get());
+
+  function hitSnare(time, v) {
+    const { tone, noise, lp } = snare();
+    const t = safe('s', time);
+    // Wires: level follows v^1.6 (a 0.3 ghost note's buzz sits about 6 dB further under its tone than a
+    // backbeat's does), decay from 0.73x (ghost) to 1.15x (accent), and the buzz darkens from 16 kHz to about
+    // 4 kHz on a ghost.
+    noise.envelope.decay = cfg.snare.noise * (0.55 + 0.6 * v) * jit(0.06);
+    lp.frequency.setValueAtTime(Math.min(20000, 3000 + 17000 * Math.pow(v, 2.5)), t);
+    tone.envelope.decay = 0.12 * (0.7 + 0.3 * v);
+    tone.triggerAttackRelease(cfg.snare.tone * jit(0.012), 0.1, t, v);
+    noise.triggerAttackRelease(cfg.snare.gated ? 0.18 : 0.1, t, Math.pow(v, 1.6));
+  }
 
   // Recorded kit (loads in the background; the code-made kit plays until it is ready).
   let real = null;
@@ -98,34 +148,50 @@ export function createKit(kitId) {
     const v = Math.max(0.05, Math.min(1, vel));
     if (real && real.play(cfg.realMap?.[m] ?? m, time, dur, v) !== false) return;
     switch (m) {
-      case 35: case 36: kick.triggerAttackRelease(cfg.kick.f, 0.5, safe('k', time), v); break;
-      case 38: case 40: {
-        const t = safe('s', time);
-        snTone.triggerAttackRelease(cfg.snare.tone, 0.1, t, v);
-        snNoise.triggerAttackRelease(cfg.snare.gated ? 0.18 : 0.1, t, v);
+      case 35: case 36: {
+        const k = kick();
+        k.octaves = cfg.kick.oct * (0.7 + 0.3 * v);
+        k.triggerAttackRelease(cfg.kick.f * jit(0.004), 0.5, safe('k', time), v);
         break;
       }
+      case 38: case 40: hitSnare(time, v); break;
       case 39: {
+        // A clap is several hands that never land at exactly the same gaps.
+        const c = clap();
         const t = safe('c', time);
-        clap.triggerAttackRelease(0.02, t, v * 0.7);
-        clap.triggerAttackRelease(0.02, t + 0.012, v * 0.75);
-        clap.triggerAttackRelease(0.1, t + 0.024, v);
-        guard.c = t + 0.024;
+        const t3 = t + 0.024 * jit(0.1);
+        c.triggerAttackRelease(0.02, t, v * 0.7);
+        c.triggerAttackRelease(0.02, t + 0.012 * jit(0.15), v * 0.75);
+        c.triggerAttackRelease(0.1, t3, v);
+        guard.c = t3;
         break;
       }
-      case 42: case 44: hat.triggerAttackRelease(0.03, safe('h', time), v); break;
-      case 46: openHat.triggerAttackRelease(0.2, safe('o', time), v); break;
-      case 49: case 57: crash.triggerAttackRelease(300, 1, safe('y', time), v); break;
-      case 51: case 59: ride.triggerAttackRelease(500, 0.3, safe('i', time), v); break;
-      case 41: case 43: case 45: tom.triggerAttackRelease(90, 0.3, safe('t', time), v); break;
-      case 47: case 48: case 50: tom.triggerAttackRelease(150, 0.3, safe('t', time), v); break;
-      case 37: rim.triggerAttackRelease(1700, 0.04, safe('r', time), v); break;
-      case 63: case 62: conga.triggerAttackRelease(330, 0.15, safe('g', time), v); break;
-      case 64: conga.triggerAttackRelease(220, 0.2, safe('g', time), v); break;
-      case 56: { const t = safe('b', time); bell.triggerAttackRelease([540, 800], 0.2, t, v); break; }
-      case 70: case 69: shaker.triggerAttackRelease(0.04, safe('m', time), v); break;
-      case 54: tamb.triggerAttackRelease(0.1, safe('n', time), v); break;
-      default: rim.triggerAttackRelease(1200, 0.04, safe('r', time), v * 0.6);
+      case 42: case 44: {
+        const h = hat();
+        const t = safe('h', time);
+        h.s.envelope.decay = cfg.hat.decay * (0.55 + 0.6 * v) * jit(0.08);
+        h.hp.frequency.setValueAtTime(cfg.hat.hp * (1.2 - 0.3 * v) * jit(0.05), t);
+        h.s.triggerAttackRelease(0.03, t, v);
+        break;
+      }
+      case 46: {
+        const o = openHat();
+        o.envelope.decay = cfg.openHat.decay * (0.7 + 0.4 * v) * jit(0.06);
+        o.triggerAttackRelease(0.2, safe('o', time), v);
+        break;
+      }
+      case 49: case 57: crash().triggerAttackRelease(300 * jit(0.01), 1, safe('y', time), v); break;
+      case 51: case 59: ride().triggerAttackRelease(500 * jit(0.01), 0.3, safe('i', time), v); break;
+      // Toms and congas sound a little sharper when hit hard (the head stretches), as real ones do.
+      case 41: case 43: case 45: tom().triggerAttackRelease(90 * (0.98 + 0.04 * v) * jit(0.01), 0.3, safe('t', time), v); break;
+      case 47: case 48: case 50: tom().triggerAttackRelease(150 * (0.98 + 0.04 * v) * jit(0.01), 0.3, safe('t', time), v); break;
+      case 37: rim().triggerAttackRelease(1700 * jit(0.01), 0.04, safe('r', time), v); break;
+      case 63: case 62: conga().triggerAttackRelease(330 * (0.98 + 0.04 * v) * jit(0.01), 0.15, safe('g', time), v); break;
+      case 64: conga().triggerAttackRelease(220 * (0.98 + 0.04 * v) * jit(0.01), 0.2, safe('g', time), v); break;
+      case 56: { const t = safe('b', time); bell().triggerAttackRelease([540, 800], 0.2, t, v); break; }
+      case 70: case 69: { const s = shaker(); s.envelope.decay = 0.05 * jit(0.12); s.triggerAttackRelease(0.04, safe('m', time), v * jit(0.08)); break; }
+      case 54: tamb().triggerAttackRelease(0.1, safe('n', time), v); break;
+      default: rim().triggerAttackRelease(1200, 0.04, safe('r', time), v * 0.6);
     }
   }
 
