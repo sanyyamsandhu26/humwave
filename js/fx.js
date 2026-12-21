@@ -204,7 +204,8 @@ const ENTER = '.stem, .cat, .inst, .genre-chip, .prompt-examples button';
 // The app re-draws lists on every click; only things that are actually new get an entrance.
 // (Idea cards from the wand get their own "conjured" entrance: see the Magic wand section.)
 const seen = new Set();
-const keyOf = (it) => `${it.className.split(" ")[0]}|${it.textContent.slice(0, 60)}`;
+// A stem row is known by its name and subtitle, so pressing its Play (▶ / ■) does not replay its entrance.
+const keyOf = (it) => `${it.className.split(" ")[0]}|${(it.matches(".stem") && it.querySelector(".info") || it).textContent.slice(0, 60)}`;
 const mo = new MutationObserver((list) => {
   if (reduce.matches) return;
   let i = 0;
@@ -337,6 +338,132 @@ window.addEventListener('pointermove', (e) => {
     btn.classList.add('beat');
   }).observe(label, { childList: true, characterData: true, subtree: true });
   btn.addEventListener('animationend', (e) => { if (e.animationName === 'rec-thump') btn.classList.remove('beat'); });
+})();
+
+// ---------- Stem mixer (step 4): a channel strip per stem, every control with its own motion ----------
+// main.js renders each stem row with text buttons (▶ / ■, M, S, ⚙, ✕) and re-draws the whole list on every
+// click. Here each row is re-dressed after it is drawn: the buttons get their own SVG icons (play/stop morph,
+// a speaker whose waves collapse, a spotlight, a gear, a bin whose lid lifts), the row gets state classes
+// (live, muted, soloed, open), and the one control you just pressed plays its one-shot animation (.just),
+// so nothing replays on unrelated re-draws. While the song plays, the section column under the playhead
+// lights up and fills. Only reads what main.js renders; it never changes the app's logic.
+(function stemMixer() {
+  const box = document.getElementById('stems');
+  const head = document.getElementById('timelineHead');
+  if (!box) return;
+  const ICON = {
+    play: '<polygon class="i-pl" points="8,5 19,12 8,19"/><rect class="i-st" x="6.5" y="6.5" width="11" height="11" rx="2"/>',
+    mute: '<path class="i-spk" d="M4 9h4l5-4v14l-5-4H4z"/><path class="i-w1" d="M16 9.5a3.5 3.5 0 0 1 0 5"/><path class="i-w2" d="M18.5 7a7 7 0 0 1 0 10"/><path class="i-x" pathLength="1" d="M15.5 9.5l5 5"/>',
+    solo: '<path class="i-cone" d="M10.6 7.2 5 19.5h14L13.4 7.2z"/><circle class="i-lamp" cx="12" cy="5" r="2.3"/>',
+    gear: '<g class="i-gear"><circle class="i-teeth" cx="12" cy="12" r="7.6" stroke-dasharray="2.6 3.37"/><circle cx="12" cy="12" r="3"/></g>',
+    del: '<path class="i-lid" d="M4 7h16M9.5 7V4.8h5V7"/><path class="i-bin" d="M6.2 7l1 13h9.6l1-13"/><path class="i-ln" d="M10 11v5.5M14 11v5.5"/>',
+  };
+  const KIND = { 'Play this stem on its own': 'play', Mute: 'mute', Solo: 'solo', 'Delete stem': 'del' };
+  const kindOf = (b) => KIND[b.title] || (/^Sound settings/.test(b.title) ? 'gear' : null);
+  let pending = null, lastCol = -1, running = false, lastT = 0;
+  // Capture runs before main.js's own click handler re-draws the list, so the row and control are still known.
+  box.addEventListener('click', (e) => {
+    const t = e.target.closest('.tog, .sec-cell');
+    const row = t && t.closest('.stem');
+    if (!row) return;
+    const ri = [...box.children].indexOf(row);
+    pending = t.classList.contains('sec-cell')
+      ? { ri, cell: [...row.querySelectorAll('.sec-cell')].indexOf(t), on: !t.classList.contains('on') }
+      : { ri, kind: t.dataset.k };
+  }, true);
+
+  function dress() {
+    const rows = [...box.querySelectorAll(':scope > .stem')];
+    let anySolo = false;
+    rows.forEach((row, ri) => {
+      row.style.setProperty('--ch', `"${String(ri + 1).padStart(2, '0')}"`);
+      row.querySelectorAll('.ctl > .tog').forEach((b) => {
+        if (b.dataset.k) return;
+        const k = kindOf(b);
+        if (!k) return;
+        const label = b.textContent.trim();
+        b.dataset.k = k;
+        b.classList.add(`tg-${k}`);
+        b.setAttribute('aria-label', b.title);
+        if (k === 'play') b.setAttribute('aria-pressed', label === '■');
+        if (k === 'mute' || k === 'solo') b.setAttribute('aria-pressed', b.classList.contains(`on-${k[0]}`));
+        if (k === 'play' && label === '■') b.classList.add('on-p');
+        b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+      });
+      const vol = row.querySelector('.ctl > .vol');
+      if (vol && !vol.previousElementSibling?.classList.contains('vu')) {
+        const vu = document.createElement('span');
+        vu.className = 'vu';
+        vu.setAttribute('aria-hidden', 'true');
+        vu.innerHTML = '<i></i><i></i><i></i><i></i><i></i>';
+        vol.before(vu);
+        const setV = () => row.style.setProperty('--v', (vol.value / 100).toFixed(2));
+        setV();
+        vol.addEventListener('input', setV);
+      }
+      row.querySelectorAll('.sec-cell').forEach((c, k) => c.style.setProperty('--k', k));
+      row.classList.toggle('is-live', !!row.querySelector('.tg-play.on-p'));
+      row.classList.toggle('is-muted', !!row.querySelector('.tog.on-m'));
+      const solo = !!row.querySelector('.tog.on-s');
+      row.classList.toggle('is-solo', solo);
+      row.classList.toggle('is-open', !!row.querySelector('.stem-extra'));
+      anySolo = anySolo || solo;
+    });
+    box.classList.toggle('has-solo', anySolo);
+    box.classList.toggle('has-live', rows.some((r) => r.classList.contains('is-live')));
+    if (pending && !reduce.matches) {
+      const row = rows[pending.ri];
+      const t = row && (pending.kind ? row.querySelector(`.tg-${pending.kind}`) : row.querySelectorAll('.sec-cell')[pending.cell]);
+      if (t) {
+        t.classList.add('just');
+        if (pending.cell != null) t.classList.add(pending.on ? 'just-on' : 'just-off');
+        if (pending.kind) row.classList.add(`just-${pending.kind}`);
+      }
+    }
+    pending = null;
+    lastCol = -1;
+  }
+  new MutationObserver(dress).observe(box, { childList: true });
+  dress();
+  box.addEventListener('animationend', (e) => {
+    if (/^sm-just/.test(e.animationName)) {
+      e.target.classList.remove('just', 'just-on', 'just-off');
+      const row = e.target.closest('.stem');
+      if (row) [...row.classList].forEach((c) => /^just-/.test(c) && row.classList.remove(c));
+    }
+  });
+
+  // Song playhead -> the section column under it lights up and fills (transform only, ~30 fps, only while playing).
+  function tick(now) {
+    if (!root.classList.contains('is-playing')) { running = false; clearCol(); return; }
+    if (now - lastT > 33) {
+      lastT = now;
+      const ph = document.getElementById('playhead');
+      const pct = ph ? parseFloat(ph.style.left) || 0 : 0;
+      const secs = head ? head.querySelectorAll('.sec').length : 0;
+      if (secs && pct > 0) {
+        const pos = (pct / 100) * secs;
+        const col = Math.min(secs - 1, Math.floor(pos));
+        box.style.setProperty('--t', (pos - col).toFixed(3));
+        if (col !== lastCol) {
+          clearCol();
+          lastCol = col;
+          box.querySelectorAll(":scope > .stem").forEach((r) => r.querySelectorAll(".sec-cell")[col]?.classList.add("now"));
+          head && head.querySelectorAll('.sec')[col]?.classList.add('now');
+        }
+      } else clearCol();
+    }
+    requestAnimationFrame(tick);
+  }
+  function clearCol() {
+    if (lastCol < 0 && !box.querySelector('.now')) return;
+    box.querySelectorAll('.now').forEach((c) => c.classList.remove('now'));
+    head && head.querySelectorAll('.sec.now').forEach((c) => c.classList.remove('now'));
+    lastCol = -1;
+  }
+  new MutationObserver(() => {
+    if (root.classList.contains('is-playing') && !running && !reduce.matches) { running = true; requestAnimationFrame(tick); }
+  }).observe(root, { attributes: true, attributeFilter: ['class'] });
 })();
 
 // ---------- Magic wand: a cast you can see, and holographic idea cards ----------
