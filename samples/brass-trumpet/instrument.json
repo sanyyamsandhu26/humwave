@@ -1,1 +1,1 @@
-{ "title": "Trumpet (VSCO 2 CE)", "source": "https://github.com/sgossner/VSCO-2-CE", "license": "CC0 1.0", "gain": 0.59, "velCurve": 1.2, "release": 0.25, "shortBelow": 0.22, "polyphony": 6 }
+{ "title": "Trumpet (VSCO 2 CE)", "source": "https://github.com/sgossner/VSCO-2-CE", "license": "CC0 1.0", "gain": 0.59, "velCurve": 1.2, "legato": true, "release": 0.25, "shortBelow": 0.22, "polyphony": 6 }
