@@ -1,4 +1,6 @@
 // Live playback: keeps one Voice per stem, plays the song or a single preview loop.
+// The last request wins: playing anything, or stop(), cancels whatever was still loading its sounds.
+// playSong, preview and audition resolve to true once they play, or false if they were cancelled.
 import { Voice } from './voice.js';
 import { MasterBus } from './fxchain.js';
 import { midiOut } from './midiout.js';
@@ -13,6 +15,38 @@ export class Player {
     this.mode = 'stopped'; // 'song' | 'preview' | 'stopped'
     this.loopBeats = 16;
     this.onstate = null;
+    this._run = null; // the request still loading its sounds, if any
+  }
+
+  // The song that is loading but not heard yet: { fromBeat }, else null.
+  get loadingSong() { return this._run && this._run.song; }
+
+  // Stops everything (at once, before returning) and starts a new request.
+  _begin(song = null) {
+    this.stop();
+    const run = { song };
+    run.cancelled = new Promise((resolve) => { run.cancel = resolve; });
+    this._run = run;
+    return run;
+  }
+
+  // Waits for `promise`, or until the request is cancelled. True if it is still the current one.
+  async _wait(run, promise) {
+    try {
+      await Promise.race([promise, run.cancelled]);
+    } catch (e) {
+      if (this._run !== run) return false;
+      this._run = null;
+      throw e;
+    }
+    return this._run === run;
+  }
+
+  _started(mode) {
+    this._run = null;
+    this.mode = mode;
+    this.onstate && this.onstate(mode);
+    return true;
   }
 
   get master() {
@@ -58,12 +92,12 @@ export class Player {
   }
 
   async playSong(project, stems, { fromBeat = 0, startAt = null } = {}) {
-    await this.stop();
+    const run = this._begin(startAt == null ? { fromBeat } : null);
     const T = window.Tone;
-    await T.start();
+    if (!(await this._wait(run, T.start()))) return false;
     const tr = this.transport();
     tr.bpm.value = project.bpm;
-    await this.syncVoices(stems);
+    if (!(await this._wait(run, this.syncVoices(stems)))) return false;
     const list = audibleStems(project, stems);
     let ch = 0;
     list.forEach((s) => {
@@ -79,15 +113,14 @@ export class Player {
     tr.loopEnd = `${this.loopBeats * tr.PPQ}i`;
     tr.position = `${Math.round(fromBeat * tr.PPQ)}i`;
     tr.start(startAt != null ? Math.max(startAt, T.now() + 0.02) : '+0.05');
-    this.mode = 'song';
-    this.onstate && this.onstate(this.mode);
+    return this._started('song');
   }
 
   // Preview a phrase on an instrument, optionally with the rest of the song playing underneath.
   async preview({ phrase, inst, sound, project, stems = [], withSong = false, genreId, seed }) {
-    await this.stop();
+    const run = this._begin();
     const T = window.Tone;
-    await T.start();
+    if (!(await this._wait(run, T.start()))) return false;
     const tr = this.transport();
     tr.bpm.value = project.bpm;
     const voice = new Voice(inst, sound, this.master.input);
@@ -95,7 +128,7 @@ export class Player {
     const beats = Math.max(4, phrase.bars * 4);
     let loop = beats;
     if (withSong && stems.length) {
-      await this.syncVoices(stems);
+      if (!(await this._wait(run, this.syncVoices(stems)))) return false;
       const sec = project.sectionBars * 4;
       loop = Math.max(beats, sec);
       audibleStems(project, stems).forEach((s, i) => {
@@ -103,7 +136,7 @@ export class Player {
         if (v) this._schedule(stemEvents(s, project, { song: false, loopBeats: loop }), v.voice, i);
       });
     }
-    await voice.ready;
+    if (!(await this._wait(run, voice.ready))) return false;
     const fake = { phrase, sections: [true], sound, genreId: genreId || project.genreId, instrumentId: inst.id, seed: seed || 3 };
     this._schedule(stemEvents(fake, project, { song: false, loopBeats: loop }), voice, 0);
     this.loopBeats = loop;
@@ -112,26 +145,24 @@ export class Player {
     tr.loopEnd = `${loop * tr.PPQ}i`;
     tr.position = 0;
     tr.start('+0.05');
-    this.mode = 'preview';
-    this.onstate && this.onstate(this.mode);
+    return this._started('preview');
   }
 
   // Play one note right now (instrument audition).
   async audition(inst, sound, notes, bpm = 110) {
-    await this.stop();
+    const run = this._begin();
     const T = window.Tone;
-    await T.start();
+    if (!(await this._wait(run, T.start()))) return false;
     const voice = new Voice(inst, sound, this.master.input);
     this.previewVoice = voice;
-    await voice.ready;
+    if (!(await this._wait(run, voice.ready))) return false;
     const spb = 60 / bpm;
     const now = T.now() + 0.05;
     notes.forEach((n) => voice.play(n.m, now + n.t * spb, n.d * spb, n.v));
     const end = Math.max(...notes.map((n) => n.t + n.d)) * spb;
-    this.mode = 'preview';
-    this.onstate && this.onstate(this.mode);
     clearTimeout(this._audTimer);
     this._audTimer = setTimeout(() => { if (this.previewVoice === voice) this.stop(); }, (end + 1.5) * 1000);
+    return this._started('preview');
   }
 
   positionBeats() {
@@ -141,6 +172,9 @@ export class Player {
   }
 
   async stop() {
+    const loading = this._run;
+    this._run = null;
+    if (loading) loading.cancel();
     const tr = this.transport();
     tr.stop();
     tr.cancel(0);
@@ -154,7 +188,7 @@ export class Player {
       setTimeout(() => pv.dispose(), 1500);
     }
     midiOut.panic();
-    if (this.mode !== 'stopped') { this.mode = 'stopped'; this.onstate && this.onstate(this.mode); }
+    if (loading || this.mode !== 'stopped') { this.mode = 'stopped'; this.onstate && this.onstate(this.mode); }
   }
 
   setStemSound(stemId, sound) {
