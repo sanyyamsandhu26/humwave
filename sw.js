@@ -8,7 +8,7 @@ const LIB_HOSTS = ['cdn.jsdelivr.net', 'gleitz.github.io'];
 const SAMPLE_CACHE = 'humwave-samples-v1';
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(APP_CACHE).then((c) => c.addAll(['./', 'index.html', 'css/app.css', 'js/main.js', 'icon.svg', 'manifest.webmanifest']).catch(() => {})));
+  e.waitUntil(caches.open(APP_CACHE).then((c) => c.addAll(['./', 'index.html', 'css/app.css', 'css/steps.css', 'js/main.js', 'icon.svg', 'manifest.webmanifest']).catch(() => {})));
   self.skipWaiting();
 });
 self.addEventListener('activate', (e) => {
