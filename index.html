@@ -11,6 +11,7 @@
   <link rel="apple-touch-icon" href="icon.svg" />
   <link rel="stylesheet" href="css/app.css" />
   <link rel="stylesheet" href="css/steps.css" />
+  <link rel="stylesheet" href="css/console.css" />
   <!-- Audio engine: Tone.js (MIT license) -->
   <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>
 </head>
@@ -56,15 +57,25 @@
         <span class="sp-text"><small>Step 4</small><b>Stems</b></span>
       </button>
     </nav>
-    <div class="song-controls">
-      <button id="playSong" class="btn btn-play" title="Play the whole song (Space)">▶ Play song</button>
-      <label class="mini">BPM <input id="bpm" type="number" min="50" max="220" value="100" /></label>
-      <label class="mini">Key
-        <select id="key"></select>
-      </label>
-      <select id="scale" aria-label="Scale"></select>
+    <div class="song-controls console">
+      <span class="play-dock">
+        <i class="pd-wave w1" aria-hidden="true"></i><i class="pd-wave w2" aria-hidden="true"></i>
+        <button id="playSong" class="btn-play" title="Play the whole song (Space)">▶ Play song</button>
+      </span>
+      <div class="tempo-cap" role="group" aria-label="Tempo and key">
+        <label class="mini cap-bpm" title="Tempo in beats per minute">
+          <svg class="metro" viewBox="0 0 24 24" aria-hidden="true"><path class="body" d="M8 21h8l-2.6-16h-2.8z"/><g class="arm"><path d="M12 17V5.5"/><circle cx="12" cy="9" r="1.7"/></g></svg>
+          <span class="cap-lbl">BPM</span><input id="bpm" type="number" min="50" max="220" value="100" />
+        </label>
+        <span class="cap-sep" aria-hidden="true"></span>
+        <label class="mini cap-key" title="Key and scale of the song">
+          <svg class="fork" viewBox="0 0 24 24" aria-hidden="true"><path class="tine t1" d="M9 3v8"/><path class="tine t2" d="M15 3v8"/><path d="M9 11a3 3 0 0 0 6 0M12 14v7"/></svg>
+          <span class="cap-lbl">Key</span><select id="key"></select>
+        </label>
+        <select id="scale" aria-label="Scale"></select>
+      </div>
       <div class="menu-wrap">
-        <button id="fileMenuBtn" class="btn">File ▾</button>
+        <button id="fileMenuBtn" class="btn btn-file" aria-label="File" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="back" d="M3 18V6.5A1.5 1.5 0 0 1 4.5 5H10l2 2.5h7.5A1.5 1.5 0 0 1 21 9v2"/><path class="lid" d="M3 19.5L5.5 11h16.5L19.5 19.5z"/></svg><span class="btn-lbl">File</span></button>
         <div id="fileMenu" class="menu" hidden>
           <button data-act="new">New project</button>
           <button data-act="save">Save project file</button>
@@ -76,12 +87,12 @@
         </div>
       </div>
       <div class="hist-btns">
-        <button id="undoBtn" class="btn hist" aria-label="Undo" disabled>↶</button>
-        <button id="redoBtn" class="btn hist" aria-label="Redo" disabled>↷</button>
-        <button id="versionsBtn" class="btn" title="Saved versions of your song, and every take you recorded">🕘 Versions</button>
-        <span id="savedState" class="saved-state" title="Everything is saved in this browser as you work">Saved</span>
+        <button id="undoBtn" class="btn hist" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path class="arc" d="M8 9h7a5 5 0 0 1 0 10h-4"/><path class="head" d="M11 5L7 9l4 4"/></svg></button>
+        <button id="redoBtn" class="btn hist" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path class="arc" d="M16 9H9a5 5 0 0 0 0 10h4"/><path class="head" d="M13 5l4 4-4 4"/></svg></button>
+        <button id="versionsBtn" class="btn btn-ver" title="Saved versions of your song, and every take you recorded"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="rim" d="M4.6 8.6A8.5 8.5 0 1 1 3.5 13"/><path class="back" d="M2.6 5.4l2 3.2 3.3-1.5"/><path class="hand h-hr" d="M12 12V8"/><path class="hand h-min" d="M12 12l3.4 2"/></svg><span class="btn-lbl">Versions</span></button>
+        <span id="savedState" class="saved-state" title="Everything is saved in this browser as you work"><span class="btn-lbl">Saved</span></span>
       </div>
-      <button id="flBtn" class="btn btn-fl" title="Send to FL Studio"><span id="flDot" class="dot"></span> FL Studio</button>
+      <button id="flBtn" class="btn btn-fl" title="Send to FL Studio"><span class="fl-plug" aria-hidden="true"><i class="sig s1"></i><i class="sig s2"></i><span id="flDot" class="dot"></span></span><span class="btn-lbl">FL Studio</span></button>
       <input id="openFile" type="file" accept=".json,.humwave" hidden />
     </div>
   </header>

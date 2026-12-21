@@ -45,8 +45,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn:hover { border-color: var(--cyan); box-shadow: 0 0 10px rgba(94, 242, 255, 0.2); }
 .btn.small { padding: 4px 9px; font-size: 12px; }
 .btn:disabled { opacity: 0.5; cursor: default; }
-.btn-play { border-color: var(--cyan); color: var(--cyan); }
-.btn-play.playing { background: var(--cyan-dim); }
 .btn-fl { display: inline-flex; align-items: center; gap: 6px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #444a60; display: inline-block; }
 .dot.on { background: var(--green); box-shadow: 0 0 8px var(--green); }
@@ -297,8 +295,6 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .rec-btn:hover::after { animation: fx-halo 1.4s ease-out infinite; }
 .rec-btn.recording::after { animation: fx-halo 1s ease-out infinite; }
 @keyframes fx-halo { from { opacity: .7; transform: scale(.95); } to { opacity: 0; transform: scale(1.35); } }
-.btn-play.playing { animation: fx-breathe-cyan 1.2s ease-in-out infinite; }
-@keyframes fx-breathe-cyan { 50% { box-shadow: 0 0 20px rgba(94, 242, 255, .55); } }
 .logo { transition: letter-spacing .4s var(--spring), text-shadow .3s; cursor: default; }
 .logo:hover { letter-spacing: 7px; text-shadow: 0 0 20px rgba(94, 242, 255, .9), 0 0 40px rgba(185, 140, 255, .5); }
 .step-pill.active { animation: fx-pop .5s var(--spring); }
@@ -371,8 +367,6 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.6); box-shad
 .ver-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ver-label { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ver-meta { font-size: 11px; color: var(--muted); }
-.btn-play.loading { color: var(--amber); border-color: var(--amber); animation: fx-breathe-amber 1s ease-in-out infinite; }
-@keyframes fx-breathe-amber { 50% { box-shadow: 0 0 18px rgba(255, 179, 92, .55); } }
 
 /* ===================== Instrument category animations =====================
    Every category moves the way its instrument does. Hover plays the full move once; the selected

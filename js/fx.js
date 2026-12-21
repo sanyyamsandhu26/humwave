@@ -430,3 +430,63 @@ window.addEventListener('pointermove', (e) => {
     c.style.setProperty('--rx', `${-((e.clientY - r.top) / r.height - 0.5) * 7}deg`);
   }, { passive: true });
 })();
+
+// ---------- Transport console (top bar): Play, tempo/key capsule, history, File, FL ----------
+// main.js writes plain text into #playSong ("▶ Play song", "■ Stop", "⏳ Loading…"). Here it is re-dressed
+// as an icon plus a label, so the icon can morph play -> stop -> loading on its own. --beat (seconds per beat)
+// follows the BPM box, so the play dock's ripples and the metronome swing in time with the song.
+// Only reads state main.js already sets; it never changes the app's logic.
+(() => {
+  const pb = document.getElementById('playSong');
+  const bpm = document.getElementById('bpm');
+  const bar = document.querySelector('.console');
+  if (!pb || !bar) return;
+  const SVG = '<svg class="pl-ico" viewBox="0 0 24 24" aria-hidden="true"><path class="tri" d="M8 5.5v13l10.5-6.5z"/>'
+    + '<rect class="sq" x="6.5" y="6.5" width="11" height="11" rx="2"/><circle class="orb" cx="12" cy="12" r="8.5"/></svg>';
+  let dressing = false;
+  function dress() {
+    if (dressing || pb.querySelector('.pl-label')) return;
+    dressing = true;
+    const text = pb.textContent.replace(/^[^A-Za-z]+/, '').trim() || 'Play song';
+    pb.dataset.state = /stop/i.test(text) ? 'stop' : /load/i.test(text) ? 'load' : 'play';
+    pb.innerHTML = `${SVG}<span class="pl-label">${text.replace(/[<&]/g, '')}</span>`;
+    dressing = false;
+  }
+  new MutationObserver(dress).observe(pb, { childList: true, characterData: true, subtree: true });
+  dress();
+
+  const beat = () => {
+    const v = Math.max(50, Math.min(220, Number(bpm && bpm.value) || 100));
+    bar.style.setProperty('--beat', `${(60 / v).toFixed(3)}s`);
+  };
+  if (bpm) { bpm.addEventListener("input", beat); bpm.addEventListener("change", beat); }
+  // main.js sets .value directly when a project loads (no event), so re-read it whenever play state changes or the capsule is hovered.
+  new MutationObserver(beat).observe(pb, { attributes: true, attributeFilter: ["class"] });
+  bar.addEventListener("pointerenter", beat, true);
+  beat();
+
+  // One-shot motions: replay a class on each trigger.
+  const kick = (node, cls, ms) => {
+    if (!node || reduce.matches) return;
+    node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls);
+    clearTimeout(node[`_${cls}`]); node[`_${cls}`] = setTimeout(() => node.classList.remove(cls), ms);
+  };
+  const keyCap = bar.querySelector('.cap-key');
+  ['key', 'scale'].forEach((id) => { const s = document.getElementById(id); if (s) s.addEventListener('change', () => kick(keyCap, 'struck', 900)); });
+  const bpmCap = bar.querySelector('.cap-bpm');
+  if (bpm) bpm.addEventListener('change', () => kick(bpmCap, 'struck', 700));
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || b.disabled) return;
+    if (b.id === 'undoBtn' || b.id === 'redoBtn') kick(b, 'spun', 650);
+    if (b.id === 'versionsBtn') kick(b, 'warp', 900);
+    if (b.id === 'flBtn') kick(b, 'beam', 800);
+  });
+  // The File folder stays open while its menu is open.
+  const fm = document.getElementById('fileMenu'), fb = document.getElementById('fileMenuBtn');
+  if (fm && fb) {
+    const sync = () => { const open = !fm.hidden; fb.classList.toggle('open', open); fb.setAttribute('aria-expanded', String(open)); };
+    new MutationObserver(sync).observe(fm, { attributes: true, attributeFilter: ['hidden'] });
+    sync();
+  }
+})();
