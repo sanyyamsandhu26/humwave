@@ -595,23 +595,22 @@ function renderOptions() {
 }
 
 async function previewOption(idx) {
-  if (rt.playingOpt === idx) { await player.stop(); rt.playingOpt = -1; renderOptions(); return; }
+  if (rt.playingOpt === idx) { await player.stop(); return; }
   const o = rt.options[idx];
-  rt.playingOpt = idx;
-  renderOptions();
   try { window.Tone.start(); } catch (e) { /* below */ }
   const slow = setTimeout(() => toast("Loading the instrument sounds (first time only)…"), 900);
   try {
-    await player.preview({ phrase: o.phrase, inst: inst(), sound: currentSound(), project: state.project, stems: state.withSong ? state.stems : [], withSong: state.withSong, genreId: state.genreId, seed: rt.seed });
-    clearTimeout(slow);
+    // Starting it stops whatever was on (player.onstate clears the old button), so mark this card after
+    // that. It shows Stop while loading too; if something else takes over, onstate clears it again.
+    const playing = player.preview({ phrase: o.phrase, inst: inst(), sound: currentSound(), project: state.project, stems: state.withSong ? state.stems : [], withSong: state.withSong, genreId: state.genreId, seed: rt.seed });
     rt.playingOpt = idx;
     renderOptions();
+    await playing;
   } catch (e) {
-    clearTimeout(slow);
     rt.playingOpt = -1;
     renderOptions();
     toast(e.message || 'Could not play the preview', true);
-  }
+  } finally { clearTimeout(slow); }
 }
 
 function keepOption(idx) {
@@ -725,10 +724,16 @@ async function playStem(s) {
   if (rt.playingStem === s.id) { await player.stop(); return; }
   try { window.Tone.start(); } catch (e) { /* below */ }
   const slow = setTimeout(() => toast("Loading the instrument sounds (first time only)…"), 900);
-  await player.preview({ phrase: s.phrase, inst: instrumentById(s.instrumentId), sound: s.sound, project: state.project, stems: [], withSong: false, genreId: s.genreId, seed: s.seed });
-  clearTimeout(slow);
-  rt.playingStem = s.id;
-  renderStems();
+  try {
+    const playing = player.preview({ phrase: s.phrase, inst: instrumentById(s.instrumentId), sound: s.sound, project: state.project, stems: [], withSong: false, genreId: s.genreId, seed: s.seed });
+    rt.playingStem = s.id;
+    renderStems();
+    await playing;
+  } catch (e) {
+    rt.playingStem = null;
+    renderStems();
+    toast(e.message || 'Could not play that stem', true);
+  } finally { clearTimeout(slow); }
 }
 
 // The first play downloads every instrument's samples, which can take a while on a slow connection.
@@ -746,8 +751,8 @@ async function toggleSong() {
   b.textContent = '⏳ Loading…';
   const slow = setTimeout(() => toast('Loading the instrument sounds. The first time can take a few seconds; after that it\'s instant.', false, 6000), 900);
   try {
-    await player.playSong(state.project, state.stems);
-    if (window.Tone.getContext().state !== 'running') toast('The browser blocked the sound. Click anywhere on the page, then press Play again.', true, 7000);
+    const started = await player.playSong(state.project, state.stems);
+    if (started && window.Tone.getContext().state !== 'running') toast('The browser blocked the sound. Click anywhere on the page, then press Play again.', true, 7000);
   } catch (e) {
     toast(e.message || 'Could not play the song', true);
   } finally {
@@ -760,10 +765,12 @@ async function toggleSong() {
 
 let restartTimer;
 function restartIfPlaying() {
-  if (player.mode !== 'song') return;
+  const on = () => player.mode === 'song' || player.loadingSong;
+  if (!on()) return;
   clearTimeout(restartTimer);
   restartTimer = setTimeout(() => {
-    const pos = player.positionBeats() || 0;
+    if (!on()) return; // stopped, or something else was played, in the meantime
+    const pos = player.loadingSong ? player.loadingSong.fromBeat : player.positionBeats() || 0;
     player.playSong(state.project, state.stems, { fromBeat: pos % songBeats(state.project) });
   }, 120);
 }
