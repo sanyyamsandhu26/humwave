@@ -10,8 +10,12 @@ export async function renderStems(project, stems, { song = true, tail = 3, trim 
   const spb = 60 / project.bpm;
   const duration = beats * spb + tail;
   const voices = [];
-  const buffer = await T.Offline(async (ctx) => {
-    const tr = ctx.transport || T.getContext().transport;
+  const ctx = offlineContext(duration);
+  const live = T.getContext();
+  let out;
+  try {
+    T.setContext(ctx);
+    const tr = ctx.transport;
     tr.bpm.value = project.bpm;
     const master = new MasterBus(false);
     master.output.toDestination();
@@ -26,15 +30,78 @@ export async function renderStems(project, stems, { song = true, tail = 3, trim 
         tr.schedule((time) => voice.play(e.m, time, e.d * spb, e.v, e), `${Math.round(e.t * tr.PPQ)}i`);
       });
     }
+    await master.ready; // the shared room and hall reverbs have their impulse responses
     tr.start(0);
-  }, duration, 2, 44100).finally(() => {
+    const rendering = renderInChunks(ctx, duration);
+    T.setContext(live); // the app keeps its own context while the export renders
+    out = await rendering;
+  } finally {
+    if (T.getContext() === ctx) T.setContext(live);
     // Export voices are done: let their samples go (otherwise they stay pinned in memory forever).
     voices.forEach((v) => { try { v.dispose(); } catch (e) { /* offline context already closed */ } });
-  });
-  let out = buffer.get ? buffer.get() : buffer;
+  }
   limitBuffer(out);
   if (trim) out = trimSilence(out);
   return out;
+}
+
+// Renders a Tone offline context one second at a time, like live playback does.
+// Tone's own render() runs the transport for the whole song before any audio is made, so every note of
+// every part is scheduled up front: thousands of nodes and automation events sit waiting in the graph,
+// and Tone's clock already says the song is over, so nothing it stops or frees ever stops early. That
+// made exports slower than real time. Here the audio pauses at each second (suspend), the transport is
+// moved on by one more second, and rendering resumes. It also never waits on timers, which browsers slow
+// to one a second in a background tab (Tone's render yields with setTimeout once per audio second).
+const CHUNK = 1; // seconds of audio per step
+const SR = 44100;
+
+// A Tone offline context on a plain browser OfflineAudioContext. Tone's default wrapper
+// (standardized-audio-context) wires an offline graph once, when rendering starts, so anything made after
+// that (a new synth voice, a sample note) would stay silent. The plain one takes new nodes mid-render.
+function offlineContext(duration) {
+  const T = window.Tone;
+  if (typeof OfflineAudioContext === 'function' && typeof OfflineAudioContext.prototype.suspend === 'function') {
+    try {
+      const ctx = new T.OfflineContext(new OfflineAudioContext(2, Math.ceil(duration * SR), SR));
+      // Tone builds its worklet effects (Freeverb's comb filters, in the roomy kits) with the wrapper's
+      // AudioWorkletNode, which refuses a plain context; the browser's own works.
+      if (typeof AudioWorkletNode === 'function') ctx.createAudioWorkletNode = (name, options) => new AudioWorkletNode(ctx.rawContext, name, options);
+      return ctx;
+    } catch (e) { /* Tone's own below */ }
+  }
+  return new T.OfflineContext(2, duration, SR);
+}
+
+export async function renderInChunks(ctx, duration) {
+  const T = window.Tone;
+  const native = ctx.rawContext;
+  // Only a plain OfflineAudioContext takes new nodes while it renders; anything else renders Tone's way.
+  if (!(typeof OfflineAudioContext === 'function' && native instanceof OfflineAudioContext)) return (await ctx.render(false)).get();
+  await ctx.workletsAreReady();
+  const step = 128 / ctx.sampleRate;
+  // Move Tone's clock (which fires the transport) up to `until`, with the export context as the current one
+  // so anything a part creates while it plays lands in the export, not in the live app.
+  const advance = (until) => {
+    const prev = T.getContext();
+    if (prev !== ctx) T.setContext(ctx);
+    try {
+      while (ctx._currentTime <= until && ctx._currentTime <= duration) {
+        ctx.emit('tick');
+        ctx._currentTime += step;
+      }
+    } finally { if (prev !== ctx) T.setContext(prev); }
+  };
+  let failed = null;
+  for (let t = CHUNK; t < duration; t += CHUNK) {
+    native.suspend(t).then(() => {
+      try { advance(t + CHUNK); } catch (e) { failed = failed || e; }
+      native.resume();
+    }, (e) => { failed = failed || e; });
+  }
+  advance(CHUNK);
+  const buf = await native.startRendering();
+  if (failed) throw failed;
+  return buf;
 }
 
 // Brick-wall limiter with look-ahead, run on the finished audio: nothing ever goes above the ceiling

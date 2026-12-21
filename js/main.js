@@ -903,7 +903,8 @@ const safeName = (s) => (s || 'humwave').replace(/[^\w\- ]+/g, '').trim().replac
 
 async function exportSongWav() {
   if (!state.stems.length) { toast('Nothing to export yet.'); return; }
-  const secs = Math.round((songBeats(state.project) * 60) / state.project.bpm);
+  // Rendering runs about 4x faster than the song plays (js/export/render.js).
+  const secs = Math.max(2, Math.round((songBeats(state.project) * 60) / state.project.bpm / 4));
   toast(`Rendering your song… this takes about ${secs} seconds.`, false, 120000);
   try {
     await player.stop();
