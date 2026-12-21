@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Humwave live bench</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; background: #0b0f17; color: #dde; margin: 24px; max-width: 900px; }
+  button { font: inherit; padding: 6px 14px; margin: 0 8px 8px 0; border-radius: 6px; border: 1px solid #3a4a66; background: #16213a; color: #dde; cursor: pointer; }
+  pre { background: #111827; padding: 12px; border-radius: 6px; white-space: pre-wrap; }
+  .meter { height: 10px; background: #1b2436; border-radius: 5px; overflow: hidden; } .meter i { display: block; height: 100%; background: #2dd4bf; width: 0; }
+  #note { font-size: 40px; font-weight: 700; min-height: 1.3em; }
+</style>
+</head>
+<body>
+<h1>Humwave live bench</h1>
+<p>Measures the live-mode detector (js/live). <b>Run all</b> needs no microphone: it times the DSP per 128-sample block
+and feeds synthetic attacks and tones through the real AudioWorklet in a separate interactive AudioContext.
+<b>Try with mic</b> plays a test tone on each note you sing or beatbox (use headphones).</p>
+<button id="all">Run all</button><button id="mic">Try with mic</button><button id="stopmic">Stop mic</button>
+<div id="note"></div>
+<div class="meter"><i id="lvl"></i></div>
+<pre id="out">Ready.</pre>
+<script type="module">
+import { LiveDetector, hzToMidi } from './detector.js';
+import { LiveEngine, DETECT_MS } from './engine.js';
+
+const out = document.getElementById('out');
+const log = (s) => { out.textContent += '\n' + s; console.log(s); };
+const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
+const med = (a) => pct(a, 0.5);
+const f1 = (x) => x.toFixed(1), f2 = (x) => x.toFixed(2), f3 = (x) => x.toFixed(3);
+
+// ---------- Synthetic test signal with known ground truth ----------
+// Returns { x: Float32Array, truth: [{ frame, kind, hz? }] }.
+function makeSignal(sr, seed = 1) {
+  let r = seed; const rnd = () => ((r = (r * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const dur = 14, x = new Float32Array(Math.round(sr * dur)), truth = [];
+  for (let i = 0; i < x.length; i++) x[i] = (rnd() * 2 - 1) * 0.0015;        // room noise, about -60 dBFS
+  let t = 0.3;
+  const tone = (hz, len, amp, { vib = 0, attack = 0.012, glideTo = 0 } = {}) => {
+    const s0 = Math.round(t * sr), n = Math.round(len * sr);
+    let ph = 0;
+    for (let i = 0; i < n && s0 + i < x.length; i++) {
+      const tt = i / sr;
+      const f = (glideTo && tt > len / 2 ? glideTo : hz) * (1 + vib * Math.sin(2 * Math.PI * 5.5 * tt));
+      ph += 2 * Math.PI * f / sr;
+      const env = Math.min(1, tt / attack) * Math.min(1, (len - tt) / 0.03);
+      // Voice-like: fundamental plus decaying harmonics.
+      x[s0 + i] += amp * env * (Math.sin(ph) + 0.5 * Math.sin(2 * ph) + 0.3 * Math.sin(3 * ph) + 0.15 * Math.sin(4 * ph)) / 1.95;
+    }
+    truth.push({ frame: s0, kind: 'note', hz, glideTo, glideFrame: glideTo ? s0 + Math.round(len / 2 * sr) : 0 });
+    t += len;
+  };
+  const hit = (kind, amp) => {
+    const s0 = Math.round(t * sr);
+    const n = Math.round((kind === 'kick' ? 0.15 : 0.08) * sr);
+    let ph = 0;
+    for (let i = 0; i < n && s0 + i < x.length; i++) {
+      const tt = i / sr;
+      if (kind === 'kick') { ph += 2 * Math.PI * (55 + 90 * Math.exp(-tt * 40)) / sr; x[s0 + i] += amp * Math.exp(-tt * 25) * Math.sin(ph); }
+      else if (kind === 'snare') x[s0 + i] += amp * Math.exp(-tt * 30) * ((rnd() * 2 - 1) * 0.8 + 0.3 * Math.sin(2 * Math.PI * 190 * tt));
+      else x[s0 + i] += amp * Math.exp(-tt * 70) * (rnd() * 2 - 1);   // hat
+    }
+    truth.push({ frame: s0, kind });
+  };
+  const gap = (s) => { t += s; };
+  // Sung notes across the vocal range, some with vibrato, then a beatbox groove.
+  for (const [hz, vib] of [[110, 0], [196, 0.006], [262, 0], [330, 0.01], [440, 0], [523, 0.008], [660, 0], [880, 0]]) { tone(hz, 0.45, 0.3, { vib }); gap(0.15); }
+  tone(220, 0.4, 0.12); gap(0.12);            // soft note
+  tone(294, 1.2, 0.3, { vib: 0.03 }); gap(0.15);   // long note with wide (±50 cent) vibrato: must stay one onset
+  tone(247, 0.8, 0.3, { glideTo: 330 }); gap(0.2);   // legato jump without a new attack
+  tone(330, 0.25, 0.3); tone(330, 0.25, 0.3); tone(392, 0.25, 0.3); gap(0.2);   // "da-da-da", no silence between
+  for (let b = 0; b < 4; b++) {
+    hit('kick', 0.6); gap(0.25); hit('hat', 0.25); gap(0.125); hit('hat', 0.15); gap(0.125);
+    hit('snare', 0.5); gap(0.25); hit('hat', 0.25); gap(0.25);
+  }
+  for (let b = 0; b < 8; b++) { hit('hat', 0.2); gap(0.07); }     // fast hat roll (70 ms)
+  return { x, truth, dur };
+}
+
+function score(truth, onsets, sr) {
+  // Match each true attack (notes and hits; legato glides have no attack) to the first onset in [-10 ms, +60 ms].
+  const lat = [], used = new Set(); let miss = 0;
+  for (const t of truth) {
+    const o = onsets.find((f) => !used.has(f) && f >= t.frame - 0.01 * sr && f <= t.frame + 0.06 * sr);
+    if (o == null) { miss++; continue; }
+    used.add(o); lat.push((o - t.frame) * 1000 / sr);
+  }
+  return { lat, miss, extra: onsets.length - used.size };
+}
+
+// ---------- 1. Main-thread timing of the DSP per 128-sample block ----------
+function timeDsp(sr) {
+  const { x } = makeSignal(sr, 7);
+  const det = new LiveDetector(sr);
+  const blk = new Float32Array(128), times = [];
+  for (let warm = 0; warm < 2; warm++) {
+    for (let i = 0; i + 128 <= x.length; i += 128) {
+      blk.set(x.subarray(i, i + 128));
+      const t0 = performance.now(); det.process(blk); const dt = performance.now() - t0;
+      if (warm) times.push(dt);
+    }
+  }
+  const budget = 128 / sr * 1000;
+  log(`DSP @${sr} Hz, ${times.length} blocks: mean ${f3(times.reduce((a, b) => a + b, 0) / times.length)} ms, p99 ${f3(pct(times, 0.99))} ms, max ${f3(Math.max(...times))} ms (block budget ${f2(budget)} ms)`);
+  return times;
+}
+
+// ---------- 2. Offline accuracy on the same signal (exact frames) ----------
+function offline(sr, opts = {}, seed = 3) {
+  const { x, truth } = makeSignal(sr, seed);
+  const det = new LiveDetector(sr, opts);
+  const onsets = [], fixes = [], ons = [];
+  for (let i = 0; i + 128 <= x.length; i += 128) {
+    const ev = det.process(x.subarray(i, i + 128));
+    if (ev) for (const e of ev) { if (e.type === 'onset') onsets.push(e.frame); if (e.type === 'noteFix') fixes.push(e); if (e.type === 'noteOn') ons.push(e); }
+  }
+  return { truth, onsets, fixes, ons };
+}
+
+// ---------- 3. Through the real AudioWorklet in the live context ----------
+async function viaWorklet() {
+  const eng = new LiveEngine();
+  const ctx = await eng.open();
+  const sr = ctx.sampleRate;
+  const { x, truth, dur } = makeSignal(sr, 3);
+  const buf = ctx.createBuffer(1, x.length, sr); buf.copyToChannel(x, 0);
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  const onsets = [], fixes = [], thread = [], costs = [], pitches = [];
+  eng.on('onset', (e) => { onsets.push(e.frame); thread.push(eng.threadMs); });
+  eng.on('noteFix', (e) => fixes.push(e));
+  eng.on('pitch', (e) => pitches.push(e));
+  eng.on('level', (e) => { if (e.cost) costs.push(e.cost); });
+  await eng.start(src);
+  const t0 = ctx.currentTime + 0.1, startFrame = Math.round(t0 * sr);
+  src.start(t0);
+  await new Promise((r) => setTimeout(r, (dur + 0.4) * 1000));
+  const lat = eng.latencyMs();
+  await eng.close();
+  const shifted = truth.map((t) => ({ ...t, frame: t.frame + startFrame }));
+  return { sr, truth: shifted, onsets, fixes, thread, costs, lat, ctxInfo: { base: ctx.baseLatency, out: ctx.outputLatency } };
+}
+
+function report(name, sr, truth, onsets, fixes) {
+  const attacks = truth;   // every truth entry is an attack
+  const s = score(attacks, onsets, sr);
+  const hits = attacks.filter((t) => t.kind !== 'note'), notes = attacks.filter((t) => t.kind === 'note');
+  const sh = score(hits, onsets, sr), sn = score(notes, onsets, sr);
+  log(`${name}: ${attacks.length} attacks, missed ${s.miss}, extra onsets ${s.extra}`);
+  log(`  onset delay (true attack -> detection): median ${f1(med(s.lat))} ms, p90 ${f1(pct(s.lat, 0.9))} ms, max ${f1(Math.max(...s.lat))} ms`);
+  log(`  beatbox hits: median ${f1(med(sh.lat))} ms (missed ${sh.miss}); sung notes: median ${f1(med(sn.lat))} ms (missed ${sn.miss})`);
+  // Pitch: the first stable pitch after each note's attack, its delay and error.
+  const pl = [], cents = [], per = [];
+  for (const n of notes) {
+    const fx = fixes.find((f) => f.frame >= n.frame && f.frame <= n.frame + 0.2 * sr);
+    if (!fx) { per.push(`${n.hz}Hz:none`); continue; }
+    pl.push((fx.frame - n.frame) * 1000 / sr);
+    cents.push(Math.abs(fx.midi - hzToMidi(n.hz)) * 100);
+    per.push(`${n.hz}Hz:${f1(pl[pl.length - 1])}ms/${f1(cents[cents.length - 1])}c`);
+  }
+  log('  per note: ' + per.join('  '));
+  const missed = attacks.filter((t) => !onsets.some((f) => f >= t.frame - 0.01 * sr && f <= t.frame + 0.06 * sr)).map((t) => t.kind + (t.hz ? t.hz : '') + '@' + f2(t.frame / sr));
+  if (missed.length) log('  missed: ' + missed.join(', '));
+  const extras = onsets.filter((f) => !attacks.some((t) => f >= t.frame - 0.01 * sr && f <= t.frame + 0.06 * sr));
+  if (extras.length) log('  extra onsets at: ' + extras.map((f) => {
+    const prev = [...attacks].reverse().find((t) => t.frame <= f);
+    return f2(f / sr) + 's' + (prev ? ` (${f1((f - prev.frame) * 1000 / sr)} ms into ${prev.kind}${prev.hz || ''})` : '');
+  }).join(', '));
+  if (pl.length) log(`  stable pitch after attack: ${pl.length}/${notes.length} notes, median ${f1(med(pl))} ms, max ${f1(Math.max(...pl))} ms; error median ${f1(med(cents))} cents, max ${f1(Math.max(...cents))} cents`);
+  return s;
+}
+
+document.getElementById('all').onclick = async () => {
+  out.textContent = 'Running…';
+  timeDsp(48000); timeDsp(44100);
+  for (const sr of [48000, 44100]) { const o = offline(sr); report(`Offline @${sr}`, sr, o.truth, o.onsets, o.fixes); }
+  log('Worklet run (14 s of synthetic audio, real time)…');
+  const w = await viaWorklet();
+  report(`AudioWorklet @${w.sr}`, w.sr, w.truth, w.onsets, w.fixes);
+  if (w.costs.length) {
+    const means = w.costs.map((c) => c.mean), maxes = w.costs.map((c) => c.max);
+    log(`  in-worklet cost per block: mean ${f3(med(means))} ms, worst ${f3(Math.max(...maxes))} ms`);
+  } else log('  in-worklet cost: performance.now() not available in the worklet scope (see main-thread timing above)');
+  log(`  event delivery to the main thread: median ${f1(med(w.thread))} ms, max ${f1(Math.max(...w.thread))} ms (block-granular)`);
+  log(`  live context: baseLatency ${f1(w.ctxInfo.base * 1000)} ms, outputLatency ${f1(w.ctxInfo.out * 1000)} ms`);
+  log(`  latency estimate for an attack (no mic): detect ${DETECT_MS} + output ${f1(w.lat.outputMs)} ms + mic input (unknown here)`);
+  window.benchDone = true;
+};
+
+window.liveBench = { makeSignal, score, offline };   // for tuning from the console
+let live = null;
+document.getElementById('mic').onclick = async () => {
+  live = new LiveEngine();
+  const note = document.getElementById('note'), lvl = document.getElementById('lvl');
+  const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const nm = (m) => m == null ? '•' : names[Math.round(m) % 12] + (Math.floor(Math.round(m) / 12) - 1);
+  live.on('noteOn', (e) => { note.textContent = nm(e.midi) + (e.provisional ? '?' : ''); });
+  live.on('noteFix', (e) => { note.textContent = nm(e.midi) + `  (+${f1(e.ms)} ms)`; });
+  live.on('noteOff', () => { note.textContent = ''; });
+  live.on('level', (e) => { lvl.style.width = Math.max(0, Math.min(100, (e.db + 70) * 1.5)) + '%'; });
+  live.on('latency', (l) => { out.textContent = `Latency estimate: ${f1(l.totalMs)} ms = mic ${l.inputKnown ? f1(l.inputMs) : '? (not reported)'} + detect ${l.detectMs} + thread ${f1(l.threadMs)} + output ${f1(l.outputMs)}`; });
+  await live.start();
+  live.attachTestVoice();
+  out.textContent = 'Listening… sing or beatbox.';
+};
+document.getElementById('stopmic').onclick = () => { if (live) live.close(); live = null; };
+</script>
+</body>
+</html>
