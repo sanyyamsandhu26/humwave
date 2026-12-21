@@ -2,8 +2,9 @@
 // 1. Clean 16 kHz copy (proper low-pass first, so breath noise doesn't fold into the pitch range).
 // 2. YIN pitch per 10 ms frame, smoothed, with octave-jump repair.
 // 3. Tuning correction: people hum consistently a bit sharp or flat; we measure that and remove it.
-// 4. Notes are cut only where the pitch really moves and stays (vibrato and scoops don't split notes).
-// 5. Each note's pitch comes from its steady middle, not the slide into it.
+// 4. Notes: one global search for the cheapest set of notes over the whole take (vibrato and scoops
+//    don't split notes, a clear dip splits repeats of the same pitch).
+// 5. Each note's pitch is a Hann-weighted median, so the slide into it counts least.
 import { freqToMidi } from '../theory.js';
 
 // Windowed-sinc low-pass, then resample to `target` by linear interpolation.
@@ -93,8 +94,11 @@ export function pitchTrack(samples, sampleRate, opts = {}) {
     let e = 0;
     for (let j = 0; j < W; j++) e += y[s + j] * y[s + j];
     const rms = Math.sqrt(e / W);
+    // A 10 ms level at the frame's centre too: the 32 ms window hides a short break between two notes.
+    let es = 0;
+    for (let j = (W - hop) >> 1; j < (W + hop) >> 1; j++) es += y[s + j] * y[s + j];
     const p = rms > 0.003 ? yin(y, s, W, sr, minF, maxF, thresh) : null;
-    frames.push({ t: (s + W / 2) / sr, rms, midi: p ? freqToMidi(p.f) : null, conf: p ? p.conf : 0 });
+    frames.push({ t: (s + W / 2) / sr, rms, rmsS: Math.sqrt(es / hop), midi: p ? freqToMidi(p.f) : null, conf: p ? p.conf : 0 });
   }
   return frames;
 }
@@ -152,92 +156,135 @@ export function tuningOffset(sm, frames) {
 }
 
 // Group frames into notes: [{start, end, midi, vel}] in seconds; midi is tuning-corrected but unrounded.
-export function framesToNotes(frames) {
+// Where notes start and stop: one global search over the whole take for the cheapest set of notes
+// (optimal partitioning by dynamic programming), with the cost function of SwiftF0 v0.3's note
+// segmenter (github.com/lars76/swift-f0, MIT, swift_f0/music.py segment_notes). A note costs
+//   beta (the price of starting it) + per frame: offpitch + unvoiced + quiet.
+// Frames between notes cost nothing. Because the whole take is weighed at once, a vibrato wobble or a
+// scoop is only split off when a new note really pays for itself, which a frame-by-frame rule can't know.
+// The note's pitch is chosen from a 0.1-semitone grid, so the search is a Viterbi pass over
+// (frame, pitch) and takes O(frames x grid) time: about 10 ms for a 30 s take.
+const HOP = 0.01; // pitchTrack's frame period in seconds
+// beta: a new pitch 1 semitone away becomes its own note once it lasts `holdMs`; a 2-semitone jump
+// needs half that, a return to the previous pitch twice that. 80 ms is SwiftF0's default. Lower it to
+// separate notes more readily (detached singing), raise it to join them (legato).
+export const NOTE_HOLD_MS = 80;
+
+// YIN's confidence (1 - dip depth) to a 0.01-0.99 "this frame is a sung pitch" value. The old fixed
+// gate, conf 0.7, sits at 0.5 (costs nothing either way); clean hums (conf 0.95+) reach about 0.88.
+function voicing(f, m, gate) {
+  if (m == null) return 0.01;
+  if (f.midi == null || f.rms < gate) return 0.5; // a short dropout filled in by cleanFrames
+  return Math.min(0.99, Math.max(0.5, 0.5 + 0.45 * Math.min(1, (f.conf - 0.7) / 0.3)));
+}
+
+// Weighted median: the value where half the weight lies on each side.
+function wMedian(vals, ws) {
+  const idx = vals.map((_, i) => i).sort((a, b) => vals[a] - vals[b]);
+  const total = ws.reduce((s, w) => s + w, 0);
+  let acc = 0;
+  for (const i of idx) { acc += ws[i]; if (acc >= total / 2) return vals[i]; }
+  return vals[idx[idx.length - 1]];
+}
+
+// The best notes as [{s, e}] frame ranges (e exclusive).
+function bestSegments(sm, c, quiet, beta) {
+  const n = sm.length;
+  let lo = Infinity, hi = -Infinity;
+  for (const v of sm) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  if (lo === Infinity) return [];
+  const STEP = 0.1;
+  const K = Math.min(1000, Math.ceil((hi - lo) / STEP) + 1);
+  const grid = Float64Array.from({ length: K }, (_, k) => lo + k * STEP);
+  // States: 0..K-1 = inside a note at grid pitch k; K = between notes.
+  let prev = new Float64Array(K + 1).fill(Infinity);
+  prev[K] = 0;
+  let cur = new Float64Array(K + 1);
+  const same = new Uint8Array(n * K); // 1 = note k continues from frame t-1 (0 = it starts at t)
+  const bestAt = new Int32Array(n); // the cheapest state at frame t-1
+  for (let t = 0; t < n; t++) {
+    let best = K;
+    for (let k = 0; k < K; k++) if (prev[k] < prev[best]) best = k;
+    bestAt[t] = best;
+    const startCost = prev[best] + beta;
+    const ct = c[t];
+    const base = -Math.log(ct / (1 - ct)) + quiet[t]; // unvoiced + quiet
+    const v = sm[t];
+    for (let k = 0; k < K; k++) {
+      const stay = prev[k];
+      const off = v == null ? 0 : ct * Math.min(Math.abs(v - grid[k]), 2);
+      if (stay <= startCost) { cur[k] = stay + off + base; same[t * K + k] = 1; }
+      else { cur[k] = startCost + off + base; same[t * K + k] = 0; }
+    }
+    cur[K] = prev[best]; // a gap frame costs nothing; any state may end into it
+    [prev, cur] = [cur, prev];
+  }
+  // Walk back from the cheapest final state.
+  let state = K;
+  for (let k = 0; k < K; k++) if (prev[k] < prev[state]) state = k;
+  const segs = [];
+  let end = -1;
+  for (let t = n - 1; t >= 0; t--) {
+    if (state === K) { state = bestAt[t]; continue; }
+    if (end < 0) end = t + 1;
+    if (!same[t * K + state]) { segs.push({ s: t, e: end }); end = -1; state = bestAt[t]; }
+  }
+  return segs.reverse();
+}
+
+// Group frames into notes: [{start, end, midi, vel, scoop, vib}] in seconds; midi is tuning-corrected
+// but unrounded. opts.holdMs sets beta (see NOTE_HOLD_MS).
+export function framesToNotes(frames, opts = {}) {
   if (!frames.length) return [];
-  const { sm } = cleanFrames(frames);
+  const { sm, gate } = cleanFrames(frames);
   const tuned = sm; // tuning is measured per note below (vibrato makes single frames unreliable)
   const peak = Math.max(...frames.map((f) => f.rms), 1e-6);
-  const segs = [];
-  let cur = null;
-  const STABLE = 7; // frames (70 ms) a new pitch must hold to start a new note
-  for (let i = 0; i < tuned.length; i++) {
-    const v = tuned[i];
-    const f = frames[i];
-    if (v == null) {
-      if (cur) { cur.end = i; segs.push(cur); cur = null; }
-      continue;
-    }
-    if (!cur) { cur = { start: i, end: i + 1, minRms: f.rms, peak: f.rms }; continue; }
-    // Compare with the note so far (its recent steady part), not just the last few frames.
-    const ref = median(tuned.slice(Math.max(cur.start, i - 25), i).filter((x) => x != null));
-    let split = false;
-    if (Math.abs(v - ref) > 0.6) {
-      // The next 70 ms must sit somewhere new on average (vibrato wobbles around its centre, so use a median).
-      const ahead = tuned.slice(i, i + STABLE).filter((x) => x != null);
-      split = ahead.length >= STABLE - 1 && Math.abs(median(ahead) - ref) > 0.6;
-    }
-    // Re-attack on the same pitch: the level dips clearly, then comes back.
-    const dipped = cur.minRms < cur.peak * 0.45 && f.rms > cur.minRms * 2 && i - cur.start > 8;
-    if (split || dipped) {
-      cur.end = i;
-      segs.push(cur);
-      cur = { start: i, end: i + 1, minRms: f.rms, peak: f.rms };
-      continue;
-    }
-    cur.end = i + 1;
-    cur.peak = Math.max(cur.peak, f.rms);
-    cur.minRms = f.rms > cur.peak * 0.9 ? f.rms : Math.min(cur.minRms, f.rms);
-  }
-  if (cur) segs.push(cur);
+  const c = frames.map((f, i) => voicing(f, sm[i], gate));
+  // quiet: how far this frame dips below the loudest frames on both sides (within 50 ms), less 3 dB.
+  // A clear dip makes it cheaper to end a note there: this is what splits repeats of the same pitch.
+  // The 10 ms level also catches a quick re-articulation, but it ripples with a low voice's pitch
+  // period, so its dip only counts past 9 dB.
+  const dipBelow = (db, i, margin) => {
+    let l = -Infinity, r = -Infinity;
+    for (let k = 1; k <= 5; k++) { if (i - k >= 0) l = Math.max(l, db[i - k]); if (i + k < db.length) r = Math.max(r, db[i + k]); }
+    return Math.max(0, Math.min(l, r) - db[i] - margin);
+  };
+  const toDb = (x) => 20 * Math.log10(Math.max(x, 1e-5));
+  const db = frames.map((f) => toDb(f.rms));
+  const dbS = frames.map((f) => toDb(f.rmsS ?? f.rms));
+  const quiet = db.map((_, i) => Math.max(dipBelow(db, i, 3), dipBelow(dbS, i, 9)));
+  const beta = (opts.holdMs ?? NOTE_HOLD_MS) / 1000 / HOP;
+  const segs = bestSegments(sm, c, quiet, beta);
 
-  // Pitch of each note: the steady middle (skip the scoop in and the fall-off at the end).
-  let notes = segs.map((s) => {
-    const len = s.end - s.start;
-    // Skip the scoop in (at least 60 ms or 25%) and the fall-off at the end; vibrato averages out in the median.
-    const a = s.start + Math.min(Math.floor(len * 0.45), Math.max(6, Math.floor(len * 0.25)));
-    const b = s.end - Math.floor(len * 0.15);
-    let mid = [];
-    for (let i = a; i < b; i++) if (tuned[i] != null) mid.push(tuned[i]);
-    if (mid.length < 3) mid = tuned.slice(s.start, s.end).filter((v) => v != null);
+  let notes = segs.map(({ s, e }) => {
+    const len = e - s;
+    // Pitch: a Hann-weighted median over the note (the scoop in and the fall-off at the end count least).
+    const vals = [], ws = [];
+    for (let i = s; i < e; i++) {
+      if (tuned[i] == null) continue;
+      vals.push(tuned[i]);
+      ws.push(c[i] * Math.sin((Math.PI * (i - s + 0.5)) / len) ** 2);
+    }
+    if (!vals.length) return null;
+    const midi = wMedian(vals, ws);
     let pk = 0;
-    for (let i = s.start; i < s.end; i++) pk = Math.max(pk, frames[i].rms);
-    const midi = median(mid);
+    for (let i = s; i < e; i++) pk = Math.max(pk, frames[i].rms);
     // Expression in the hum: a scoop up into the note (sung or hummed from below) and vibrato on held notes.
     let scoop = 0, vib = false;
-    if (midi != null) {
-      const head = tuned.slice(s.start, Math.min(a, s.start + 6)).filter((v) => v != null);
-      if (head.length >= 2) { const d = median(head) - midi; if (d <= -0.7 && d >= -3.2) scoop = Math.round(d); }
-      if (mid.length >= 20) {
-        // Vibrato: the pitch keeps crossing its centre by more than a quarter of a semitone.
-        let cross = 0, dev = 0;
-        for (let k = 1; k < mid.length; k++) { if ((mid[k] - midi) * (mid[k - 1] - midi) < 0) cross++; dev += Math.abs(mid[k] - midi); }
-        dev /= mid.length;
-        vib = dev > 0.12 && cross >= 4;
-      }
+    const a = s + Math.min(Math.floor(len * 0.45), Math.max(6, Math.floor(len * 0.25)));
+    const head = tuned.slice(s, Math.min(a, s + 6)).filter((v) => v != null);
+    if (head.length >= 2) { const d = median(head) - midi; if (d <= -0.7 && d >= -3.2) scoop = Math.round(d); }
+    const mid = tuned.slice(a, e - Math.floor(len * 0.15)).filter((v) => v != null);
+    if (mid.length >= 20) {
+      // Vibrato: the pitch keeps crossing its centre by more than a quarter of a semitone.
+      let cross = 0, dev = 0;
+      for (let k = 1; k < mid.length; k++) { if ((mid[k] - midi) * (mid[k - 1] - midi) < 0) cross++; dev += Math.abs(mid[k] - midi); }
+      dev /= mid.length;
+      vib = dev > 0.12 && cross >= 4;
     }
-    return { start: frames[s.start].t, end: frames[Math.min(frames.length - 1, s.end - 1)].t + 0.01, midi, vel: Math.min(1, 0.35 + (pk / peak) * 0.65), scoop, vib };
-  }).filter((n) => n.midi != null);
+    return { start: frames[s].t, end: frames[Math.min(frames.length - 1, e - 1)].t + HOP, midi, vel: Math.min(1, 0.35 + (pk / peak) * 0.65), scoop, vib };
+  }).filter((n) => n && n.end - n.start >= 0.06);
 
-  // Very short pieces (under 110 ms) are usually a scoop into the next note or a fall-off from the
-  // previous one, not notes of their own: join them to that neighbour (a scoop gives the next note its start).
-  const merged = [];
-  for (let i = 0; i < notes.length; i++) {
-    const n = { ...notes[i] };
-    const dur = n.end - n.start;
-    const prev = merged[merged.length - 1];
-    const next = notes[i + 1];
-    if (dur < 0.11) {
-      if (next && next.start - n.end < 0.03 && next.end - next.start > dur) {
-        const d = Math.round(n.midi - next.midi);
-        notes[i + 1] = { ...next, start: n.start, vel: Math.max(next.vel, n.vel), scoop: next.scoop || (d <= -1 && d >= -3 ? d : 0) };
-        continue;
-      }
-      if (prev && n.start - prev.end < 0.03) { prev.end = n.end; continue; }
-      if (dur < 0.06) continue;
-    }
-    merged.push(n);
-  }
-  notes = merged;
   // Tuning: the duration-weighted circular mean of each note's distance from the nearest semitone.
   let sx = 0, sy = 0;
   notes.forEach((n) => {
