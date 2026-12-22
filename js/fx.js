@@ -2,6 +2,8 @@
 // Everything uses event delegation, so it works for elements the app creates later.
 // Respects the system "reduce motion" setting.
 
+import { GENRES } from './data/genres.js';
+
 const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
 const CLICKABLE = 'button, .inst, .cat, [role=button], .chip, .genre-chip, .step-pill, label.check, .sec-cell';
 const GLOW = '.btn, .cat, .inst, .opt, .stem, .genre-chip, .chip, .step-pill, .wand-btn, .rec-btn, .tog, .panel';
@@ -283,6 +285,234 @@ window.addEventListener('pointermove', (e) => {
     ptrQueued = false;
   });
 }, { passive: true });
+
+// ---------- Style deck (step 2): a groove ring, family rail and sliders that draw their own effect ----------
+// main.js renders the style chips, the description and the sliders and re-draws them on every change. This block
+// adds to what it renders and only reads the style data, so the logic stays untouched:
+//   - the groove ring draws the style's real drum pattern (first bar) with its swing. Pointing at or focusing a
+//     style previews it on the ring; while the song plays the ring locks to the song's beat and tempo.
+//   - each slider gets a small drawing computed from its value, and glides when a new style changes the sound.
+(function styleDeck() {
+  const list = document.getElementById('genres');
+  const stage = document.getElementById('groove');
+  const desc = document.getElementById('genreDesc');
+  const sliders = document.getElementById('sliders');
+  if (!list || !stage || !desc || !sliders) return;
+
+  const FAMILIES = [
+    { group: 'Hip hop', id: 'hip', label: 'Hip hop', icon: '<rect x="2.5" y="7" width="19" height="12" rx="2"/><path d="M7 7V4.5h10V7"/><circle class="m" cx="7.5" cy="13" r="2.8"/><circle class="m" cx="16.5" cy="13" r="2.8"/>' },
+    { group: 'R&B and soul', id: 'rnb', label: 'Soul', icon: '<g class="m"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="3"/><path d="M12 5.5A6.5 6.5 0 0 1 18.5 12M12 18.5A6.5 6.5 0 0 1 5.5 12"/></g>' },
+    { group: 'Electronic', id: 'ele', label: 'Electronic', icon: '<path class="m" d="M2 17l6-10v10l6-10v10l6-10v10h2"/>' },
+    { group: 'Pop', id: 'pop', label: 'Pop & world', icon: '<path class="m" d="M12 2.5l2.9 6.3 6.8.8-5 4.7 1.3 6.8-6-3.4-6 3.4 1.3-6.8-5-4.7 6.8-.8z"/>' },
+    { group: 'Rock and band', id: 'rock', label: 'Rock', icon: '<path class="m" d="M13.5 2L5 13.5h6L9.5 22 19 9.5h-6.5z"/>' },
+    { group: 'Jazz and cinematic', id: 'jazz', label: 'Jazz & film', icon: '<path d="M3 10.5h18V20H3z"/><path class="m" d="M3 10.5L2.3 7 19.5 3.5l.7 3.5zM8 9.4L7 6M13.5 8.3l-1-3.4"/>' },
+  ];
+  const famOf = (group) => FAMILIES.find((f) => f.group === group) || FAMILIES[0];
+  const SCALE = { majorPent: 'Major pent.', minorPent: 'Minor pent.', harmonicMinor: 'Harmonic minor' };
+  const scaleName = (s) => SCALE[s] || s.charAt(0).toUpperCase() + s.slice(1);
+  const byName = new Map(GENRES.map((g) => [g.name, g]));
+  // outer ring: hats, ride, shaker, tambourine; middle: snare, clap, rim, toms, congas, cowbell; inner: kick
+  const LANES = { k: 'k', s: 's', c: 's', r: 's', t: 's', T: 's', g: 's', G: 's', b: 's', h: 'h', o: 'h', i: 'h', m: 'h', n: 'h' };
+
+  let shown = null, chosen = null, leave = 0, dwell = 0, inView = true;
+  const rec = document.getElementById('recBtn');
+  const awake = () => inView && !document.hidden && !(rec && (rec.classList.contains('recording') || rec.classList.contains('armed')));
+
+  // Where the song is right now, so the ring can turn with it (null when nothing with a beat is playing).
+  function songClock() {
+    try {
+      const p = window.humwave.player;
+      const pos = p.positionBeats();
+      const bpm = p.transport().bpm.value; // not Tone.Transport: the app plays in its own audio context
+      return pos == null || !bpm ? null : { pos, bpm };
+    } catch (e) { return null; }
+  }
+
+  function ringHtml(g) {
+    const bar = (g.drums && g.drums[0]) || {};
+    const best = new Map(); // one mark per lane and step: the strongest hit wins
+    Object.entries(bar).forEach(([lane, steps]) => {
+      const L = LANES[lane];
+      if (!L || typeof steps !== 'string') return;
+      [...steps].forEach((ch, i) => {
+        if (ch === '.') return;
+        const key = `${L}${i}`;
+        if (!best.has(key) || best.get(key).ch === '-') best.set(key, { L, i, ch });
+      });
+    });
+    let html = [0, 90, 180, 270].map((a) => `<i class="gv-tick" style="--a:${a}deg"></i>`).join('') + '<i class="gv-needle"></i>';
+    best.forEach(({ L, i, ch }) => {
+      // Same rule as swingBeat() in song.js: every second 16th lands late by (swing - 0.5) * 2 steps.
+      const f = (i + (i % 2 ? ((g.swing || 0.5) - 0.5) * 2 : 0)) / 16;
+      html += `<i class="gv-hit ${L}${/[23]/.test(ch) ? ' roll' : ''}" style="--a:${(f * 360).toFixed(1)}deg;--f:${f.toFixed(4)}${ch === '-' ? ';--z:.6' : ''}"></i>`;
+    });
+    return html;
+  }
+
+  function draw(g) {
+    const clock = songClock();
+    const mid = Math.round((g.bpm[0] + g.bpm[1]) / 2);
+    const bpm = clock ? clock.bpm : mid;
+    const sec = 240 / bpm;
+    const ring = stage.querySelector('.gv-ring');
+    ring.style.setProperty('--bar', `${sec.toFixed(4)}s`);
+    ring.style.setProperty('--t0', `${clock ? (-((clock.pos % 4) * 60) / bpm).toFixed(3) : 0}s`);
+    ring.innerHTML = `${ringHtml(g)}<span class="gv-core"><b>${Math.round(bpm)}</b><small>BPM</small></span>`;
+  }
+
+  function show(g, land) {
+    shown = g;
+    const fam = famOf(g.group);
+    stage.style.setProperty('--fam', getComputedStyle(rail.querySelector(`[data-fam="${fam.id}"]`)).getPropertyValue('--accent').trim());
+    stage.classList.toggle('peek', g !== chosen);
+    stage.querySelector('.gv-fam').textContent = g.group;
+    stage.querySelector('.gv-flag').textContent = g === chosen ? 'Your style' : 'Click to pick';
+    stage.querySelector('.gv-name').textContent = g.name;
+    desc.textContent = g.desc;
+    const swing = g.swing > 0.51 && `Swing ${Math.round(g.swing * 100)}%`;
+    stage.querySelector('.gv-facts').textContent = [`${g.bpm[0]}–${g.bpm[1]} BPM`, swing, g.half && 'Half-time', scaleName(g.scale)].filter(Boolean).join(' · ');
+    draw(g);
+    if (land && !reduce.matches) { stage.classList.remove('land'); void stage.offsetWidth; stage.classList.add('land'); }
+  }
+  stage.addEventListener('animationend', (e) => { if (e.animationName === 'gv-land') stage.classList.remove('land'); });
+
+  // ----- Family rail: jumps to a family in the list; the family of your style stays lit -----
+  const rail = document.createElement('div');
+  rail.className = 'fam-rail';
+  rail.setAttribute('role', 'group');
+  rail.setAttribute('aria-label', 'Style families');
+  FAMILIES.forEach((f) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'fam'; b.dataset.fam = f.id;
+    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${f.icon}</svg>`;
+    b.append(f.label);
+    b.onclick = () => {
+      const g = list.querySelector(`.genre-group[data-fam="${f.id}"]`);
+      if (!g) return;
+      list.scrollTo({ top: g.offsetTop, behavior: reduce.matches ? 'auto' : 'smooth' });
+      if (reduce.matches) return;
+      g.classList.remove('hail'); void g.offsetWidth; g.classList.add('hail'); // its styles answer with the family's own move
+      setTimeout(() => g.classList.remove('hail'), 1500);
+    };
+    rail.append(b);
+  });
+  list.before(rail);
+  function lightRail() {
+    const now = chosen && famOf(chosen.group).id;
+    rail.querySelectorAll('.fam').forEach((b) => {
+      b.classList.toggle('on', b.dataset.fam === now);
+      b.disabled = !list.querySelector(`.genre-group[data-fam="${b.dataset.fam}"]`); // nothing left in it after a search
+    });
+  }
+
+  // ----- Chips -----
+  function dressChips() {
+    list.querySelectorAll('.genre-group').forEach((n) => { n.dataset.fam = famOf(n.querySelector('.g').textContent).id; });
+    list.querySelectorAll('.genre-chip').forEach((c) => { c.removeAttribute('title'); c.setAttribute('aria-pressed', c.classList.contains('active')); });
+    const active = list.querySelector('.genre-chip.active');
+    const g = active ? byName.get(active.textContent) : chosen; // the chosen style can be hidden by a search
+    const first = !chosen;
+    const changed = g && g !== chosen;
+    if (g) chosen = g;
+    clearTimeout(leave); clearTimeout(dwell);
+    if (chosen) show(chosen, changed && !first);
+    if (active && changed) { // bring the chosen style into view inside the list (never scrolls the page)
+      const a = active.getBoundingClientRect(), l = list.getBoundingClientRect();
+      if (a.top < l.top || a.bottom > l.bottom) list.scrollTop += a.top - l.top - 44;
+    }
+    lightRail();
+  }
+  const peek = (e) => {
+    const c = e.target.closest && e.target.closest('.genre-chip');
+    const g = c && byName.get(c.textContent);
+    if (!g) return;
+    clearTimeout(leave); clearTimeout(dwell);
+    if (g !== shown) dwell = setTimeout(() => show(g), 90);
+  };
+  const back = () => { clearTimeout(dwell); clearTimeout(leave); leave = setTimeout(() => { if (chosen && shown !== chosen) show(chosen); }, 220); };
+  list.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') peek(e); });
+  list.addEventListener('pointerleave', back);
+  list.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) peek(e); });
+  list.addEventListener('focusout', back);
+  new MutationObserver(dressChips).observe(list, { childList: true });
+
+  // ----- Sleep off screen and while recording; lock to the song when it starts -----
+  function wake() {
+    const on = awake();
+    const was = !stage.classList.contains('asleep');
+    stage.classList.toggle('asleep', !on);
+    if (on && !was && shown) draw(shown);
+  }
+  if (window.IntersectionObserver) new IntersectionObserver((en) => { inView = en[en.length - 1].isIntersecting; wake(); }).observe(stage);
+  document.addEventListener('visibilitychange', wake);
+  if (rec) new MutationObserver(wake).observe(rec, { attributes: true, attributeFilter: ['class'] });
+  let lock = 0;
+  new MutationObserver(() => {
+    clearInterval(lock);
+    const sync = () => { if (shown && awake()) draw(shown); };
+    setTimeout(sync, 150); // the transport starts 50 ms after the button
+    if (root.classList.contains('is-playing')) lock = setInterval(sync, 8000); // stay on the beat after a tempo change
+  }).observe(root, { attributes: true, attributeFilter: ['class'] });
+
+  // ----- Sliders: a drawing per effect in a 52 x 36 box, from a value 0..1 -----
+  const wave = (fn, x0 = 5, x1 = 47, n = 42) => Array.from({ length: n + 1 }, (_, i) => {
+    const t = i / n;
+    return `${i ? 'L' : 'M'}${(x0 + (x1 - x0) * t).toFixed(1)} ${fn(t).toFixed(1)}`;
+  }).join('');
+  const clip = (v, m) => Math.max(-m, Math.min(m, v));
+  const sine = (t, cycles = 2, ph = 0) => Math.sin(t * Math.PI * 2 * cycles + ph);
+  const BAR = [0.35, 0.8, 0.25, 0.6, 0.95, 0.4, 0.7];
+  const LOOSE = [0.6, -0.9, 0.4, 1, -0.7];
+  const DRAW = {
+    Grit: (v) => wave((t) => 18 - clip(sine(t) * (7 + v * 45), 7 + v * 4)),                            // a sine driven into clipping
+    Space: (v) => 'M9 18h.01' + [1, 2, 3, 4].map((i) => { const r = i * (2.5 + v * 7); return `M${(9 + r * 0.8).toFixed(1)} ${(18 - r * 0.6).toFixed(1)}A${r.toFixed(1)} ${r.toFixed(1)} 0 0 1 ${(9 + r * 0.8).toFixed(1)} ${(18 + r * 0.6).toFixed(1)}`; }).join(''), // sound travelling out into a room
+    Energy: (v) => BAR.map((b, i) => `M${8 + i * 6} 31V${(31 - (b * (1 - v) + v) * (10 + v * 15)).toFixed(1)}`).join(''), // peaks squeezed up to one loud level
+    Tone: (v) => wave((t) => 11 + 20 / (1 + Math.exp(-(t - 0.18 - v * 0.75) * 16))),                    // a low-pass filter opening
+    Wah: (v) => wave((t) => 29 - 21 * Math.exp(-(((t - 0.15 - v * 0.7) / 0.13) ** 2))),                 // a resonant peak that moves
+    Chorus: (v) => [-1, 0, 1].map((k) => wave((t) => 18 - 8 * sine(t, 1.5, k * v * 1.1) + k * v * 3)).join(''), // copies drifting apart
+    Phaser: (v) => wave((t) => 11 + (4 + v * 18) * v ** 0.5 * [0.2, 0.5, 0.8].reduce((s, c) => s + Math.exp(-(((t - c) / 0.055) ** 2)), 0)), // notches
+    Echo: (v) => [0, 1, 2, 3, 4].map((i) => { const h = 12 * (i ? (v * 0.9) ** i : 1); return h < 0.6 ? '' : `M${8 + i * 9} ${(18 - h).toFixed(1)}v${(h * 2).toFixed(1)}`; }).join(''), // repeats fading away
+    'Lo-fi': (v) => { const q = 0.6 + v * 6; return wave((t) => { const s = Math.floor(t * (42 - v * 32)) / (42 - v * 32); return 18 - Math.round((sine(v > 0.02 ? s : t, 1.5) * 10) / q) * q; }, 5, 47, 84); }, // a wave crushed into steps
+    'Human feel': (v) => LOOSE.map((o, i) => `M${8 + i * 9} 8v20M${(8 + i * 9 + o * v * 5).toFixed(1)} ${(18 + LOOSE[4 - i] * v * 7).toFixed(1)}h.01`).join(''), // hits sliding off the grid
+  };
+  const last = new Map();
+  let glide = 0;
+  function dressSliders() {
+    cancelAnimationFrame(glide);
+    const moving = [];
+    sliders.querySelectorAll('.slider').forEach((s) => {
+      const name = s.querySelector('span').textContent;
+      const input = s.querySelector('input');
+      if (!DRAW[name] || s.dataset.fx) return;
+      s.dataset.fx = name;
+      s.insertAdjacentHTML('afterbegin', '<svg class="sg" viewBox="0 0 52 36" aria-hidden="true"><path/></svg>');
+      const path = s.querySelector('.sg path');
+      const val = () => Number(input.value) / 100;
+      const paint = (v) => { path.setAttribute('d', DRAW[name](v)); last.set(name, v); };
+      const fill = () => s.style.setProperty('--v', val());
+      const from = last.has(name) ? last.get(name) : val();
+      fill();
+      paint(from);
+      const job = { from, to: val(), paint, live: true };
+      input.addEventListener('input', () => { job.live = false; fill(); paint(val()); });
+      if (Math.abs(job.to - from) > 0.005) moving.push(job);
+    });
+    if (!moving.length) return;
+    if (reduce.matches) { moving.forEach((j) => j.paint(j.to)); return; }
+    const t0 = performance.now();
+    const step = (now) => {
+      const p = Math.max(0, Math.min(1, (now - t0) / 520));
+      const e = 1 - (1 - p) ** 3;
+      moving.forEach((j) => { if (j.live) j.paint(j.from + (j.to - j.from) * e); });
+      if (p < 1) glide = requestAnimationFrame(step);
+    };
+    glide = requestAnimationFrame(step);
+  }
+  new MutationObserver(dressSliders).observe(sliders, { childList: true });
+
+  if (list.children.length) dressChips();
+  dressSliders();
+})();
 
 // ---------- Record orb: rays that dance with your voice, a thump on every count-in beat ----------
 // Reads only what the page already shows (the level meter width, the button's state classes and label),
