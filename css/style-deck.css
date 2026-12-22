@@ -1,0 +1,189 @@
+/* ===================== Step 2: the style deck =====================
+   Built by the "Style deck" block in js/fx.js on top of what main.js renders.
+   - Groove ring: the style's real drum pattern on a 16-step circle (hats outside, snare in the middle, kick
+     inside), turning at the style's own tempo and swing, so you can see how a style feels before you hear it.
+   - Family rail: six families, each with its own icon and its own move.
+   - Sound sliders: every slider's icon is a live drawing of what that control does to the sound.
+   Everything that loops animates only transform, scale and opacity, and stops off screen and while recording. */
+
+.groove {
+  --fam: var(--cyan); --R: 148px;
+  position: relative; display: grid; grid-template-columns: var(--R) minmax(0, 1fr); gap: 18px; align-items: center;
+  padding: 14px; margin-bottom: 12px; border-radius: 18px; overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--fam) 32%, transparent);
+  background:
+    radial-gradient(260px 200px at 88px 50%, color-mix(in srgb, var(--fam) 20%, transparent), transparent 72%),
+    rgba(7, 9, 16, .72);
+  transition: border-color .3s ease;
+}
+.groove.peek { border-style: dashed; }
+.gv-ring { position: relative; width: var(--R); height: var(--R); border-radius: 50%; }
+.gv-ring > * { position: absolute; }
+/* Lane guides, plus a tick on each of the four beats. */
+.gv-ring::before {
+  content: ''; position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(closest-side,
+    transparent 47%, rgba(255, 255, 255, .13) 48% 49%, transparent 50% 66.5%, rgba(255, 255, 255, .13) 67.5% 68.5%, transparent 69.5% 86.5%,
+    rgba(255, 255, 255, .13) 87.5% 88.5%, transparent 89.5%);
+}
+.gv-tick { left: 50%; top: 50%; width: 2px; height: 5px; margin: -2.5px -1px; border-radius: 1px; background: rgba(255, 255, 255, .45);
+  transform: rotate(var(--a)) translateY(calc(var(--R) * -.487)); }
+.gv-needle { inset: 3%; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 74%, color-mix(in srgb, var(--fam) 45%, transparent) 99.4%, #fff 99.6% 100%);
+  -webkit-mask: radial-gradient(closest-side, transparent 38%, #000 39%); mask: radial-gradient(closest-side, transparent 38%, #000 39%);
+  animation: gv-turn var(--bar, 2s) linear var(--t0, 0s) infinite; }
+@keyframes gv-turn { to { transform: rotate(360deg); } }
+
+/* One hit. --a is its angle, --f its place in the bar (0..1), --d its lane radius, --z its size (ghost notes are small). */
+.gv-hit { left: 50%; top: 50%; width: 9px; height: 9px; margin: -4.5px; border-radius: 50%; background: var(--lane); opacity: .5;
+  transform: rotate(var(--a)) translateY(calc(var(--R) * var(--d) * -1)) scale(var(--z, 1));
+  animation: gv-strike var(--bar, 2s) linear calc(var(--t0, 0s) + (var(--f) - 1) * var(--bar, 2s)) infinite; }
+.gv-hit.k { --lane: var(--pink); --d: .243; width: 12px; height: 12px; margin: -6px; }
+.gv-hit.s { --lane: var(--amber); --d: .34; border-radius: 3px; }
+.gv-hit.h { --lane: var(--cyan); --d: .44; width: 5px; margin: -4.5px -2.5px; border-radius: 3px; }
+.gv-hit.roll { box-shadow: 5px 0 0 -1px var(--lane); }
+@keyframes gv-strike { 0% { scale: 1.9; opacity: 1; } 12% { scale: 1.15; opacity: .9; } 30%, 100% { scale: 1; opacity: .5; } }
+
+.gv-core { inset: 31%; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
+.gv-core b { font-size: 20px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+.gv-core small { font-size: 9px; letter-spacing: 1.5px; margin-top: 3px; color: color-mix(in srgb, var(--fam) 70%, #fff); }
+
+.gv-info { min-width: 0; }
+.gv-top { display: flex; align-items: center; gap: 8px; font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: color-mix(in srgb, var(--fam) 75%, #fff); }
+.gv-fam { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gv-flag { margin-left: auto; letter-spacing: .4px; text-transform: none; padding: 2px 8px; border-radius: 20px; white-space: nowrap;
+  color: #07080d; background: var(--fam); font-weight: 600; }
+.groove.peek .gv-flag { color: color-mix(in srgb, var(--fam) 70%, #fff); background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fam) 60%, transparent); }
+.gv-name { font-size: 24px; font-weight: 700; line-height: 1.15; margin: 5px 0 4px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.groove .genre-desc { color: #b9bed4; font-size: 13px; line-height: 1.45; min-height: 2.9em; margin: 0 0 9px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.gv-facts { font-size: 13px; line-height: 1.4; color: #e8eaf4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gv-key { display: flex; gap: 12px; margin-top: 9px; font-size: 11.5px; color: #a4aac2; }
+.gv-key i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: var(--lane); }
+.gv-key .s i { border-radius: 2px; } .gv-key .h i { width: 4px; border-radius: 2px; }
+.gv-key .k { --lane: var(--pink); } .gv-key .s { --lane: var(--amber); } .gv-key .h { --lane: var(--cyan); }
+
+/* A newly picked style drops onto the deck like a record: ring lands and turns, name wipes in. */
+.groove.land .gv-ring { animation: gv-land .6s var(--spring); }
+.groove.land .gv-name { animation: gv-wipe .5s cubic-bezier(.2, .8, .3, 1); }
+@keyframes gv-land { from { transform: translateY(-26px) rotate(-70deg) scale(1.25); opacity: 0; } }
+@keyframes gv-wipe { from { clip-path: inset(0 100% 0 0); transform: translateX(-10px); } to { clip-path: inset(0); } }
+.groove.asleep * { animation-play-state: paused !important; }
+
+/* ---------- Families ---------- */
+.fam-rail { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.fam { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 7px; cursor: pointer;
+  border: 1px solid var(--line2); border-radius: 12px; background: rgba(13, 16, 24, .7); color: #a4aac2; font-size: 11.5px;
+  transition: color .2s, border-color .2s, background-color .2s; }
+.fam svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.fam svg * { transform-box: fill-box; transform-origin: center; }
+.fam:hover, .fam.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.fam.on { background: color-mix(in srgb, var(--accent) 13%, #0b0e17); }
+.fam.on::after { content: ''; position: absolute; left: 26%; right: 26%; bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent); }
+.fam:disabled { opacity: .3; cursor: default; }
+.fam:focus-visible, .genre-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+[data-fam="hip"] { --accent: #ff4f8b; } [data-fam="rnb"] { --accent: #c79bff; } [data-fam="ele"] { --accent: #5ef2ff; }
+[data-fam="pop"] { --accent: #ffd34d; } [data-fam="rock"] { --accent: #ff8a3d; } [data-fam="jazz"] { --accent: #4cf0a0; }
+
+/* Boombox speakers thump, the record spins, the saw wave runs, the star jumps, the bolt strikes, the clapper snaps. */
+.fam[data-fam="hip"]:not(:disabled):hover .m { animation: fam-thump .42s ease-out 3; }
+.fam[data-fam="rnb"]:not(:disabled):hover .m { animation: fam-spin 1.6s cubic-bezier(.3, 0, .3, 1); }
+.fam[data-fam="ele"]:not(:disabled):hover .m { stroke-dasharray: 9 5; animation: fam-run .7s linear 2; }
+.fam[data-fam="pop"]:not(:disabled):hover .m { animation: fam-jump .75s var(--spring); }
+.fam[data-fam="rock"]:not(:disabled):hover .m { animation: fam-strike .5s steps(1) 2; }
+.fam[data-fam="jazz"]:not(:disabled):hover .m { transform-origin: 0 100%; animation: fam-clap .8s cubic-bezier(.5, 0, .2, 1); }
+@keyframes fam-thump { 0% { transform: scale(1.45); } 100% { transform: scale(1); } }
+@keyframes fam-spin { to { transform: rotate(720deg); } }
+@keyframes fam-run { to { stroke-dashoffset: -28; } }
+@keyframes fam-jump { 35% { transform: translateY(-7px) rotate(72deg) scale(1.15); } 60% { transform: translateY(1px) rotate(144deg) scale(1.1, .85); } 100% { transform: rotate(144deg); } }
+@keyframes fam-strike { 0% { transform: translateY(-5px); opacity: .2; } 20% { transform: none; opacity: 1; } 40% { opacity: .3; } 60% { opacity: 1; transform: scale(1.15); } 100% { transform: none; } }
+@keyframes fam-clap { 35% { transform: rotate(-26deg); } 55% { transform: rotate(3deg); } 70% { transform: rotate(-5deg); } 100% { transform: none; } }
+
+/* ---------- Style chips: each family dances its own way ---------- */
+#panel2 .genre-wrap { position: relative; max-height: 208px; margin: 10px 0 14px; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+#panel2 .genre-group .g { font-size: 11px; color: color-mix(in srgb, var(--accent, var(--muted)) 65%, #cdd2e6); }
+#panel2 .genre-chip { font-size: 13px; padding: 5px 12px; color: #d5d9ea; border-color: color-mix(in srgb, var(--accent, var(--line2)) 28%, var(--line2)); }
+#panel2 .genre-chip:hover { border-color: var(--accent); color: #fff; }
+#panel2 .genre-chip.active { color: #07080d; font-weight: 600; background: var(--accent); border-color: var(--accent); box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 45%, transparent); }
+#panel2 .genre-chip.active::before { opacity: 0; }
+[data-fam="hip"] .genre-chip:hover, [data-fam="hip"].hail .genre-chip { animation: chip-nod .55s ease-in-out 2; }
+[data-fam="rnb"] .genre-chip:hover, [data-fam="rnb"].hail .genre-chip { animation: chip-sway 1.3s ease-in-out; }
+[data-fam="ele"] .genre-chip:hover, [data-fam="ele"].hail .genre-chip { animation: chip-glitch .4s steps(1); }
+[data-fam="pop"] .genre-chip:hover, [data-fam="pop"].hail .genre-chip { animation: chip-hop .6s ease-out; }
+[data-fam="rock"] .genre-chip:hover, [data-fam="rock"].hail .genre-chip { animation: chip-bang .16s linear 3; }
+[data-fam="jazz"] .genre-chip:hover, [data-fam="jazz"].hail .genre-chip { animation: chip-swell 1.2s ease-in-out; }
+@keyframes chip-nod { 40% { transform: translateY(4px) scale(1.02, .94); } }
+@keyframes chip-sway { 25% { transform: rotate(-4deg) translateX(-3px); } 70% { transform: rotate(4deg) translateX(3px); } }
+@keyframes chip-glitch { 0% { transform: translateX(-4px) skewX(-16deg); } 25% { transform: translateX(4px) skewX(12deg); } 50% { transform: translateX(-2px) scaleY(.8); } 75% { transform: translateX(1px) scaleY(1.12); } }
+@keyframes chip-hop { 30% { transform: translateY(-9px) scale(.97, 1.08); } 60% { transform: translateY(0) scale(1.09, .88); } 80% { transform: translateY(-3px); } }
+@keyframes chip-bang { 25% { transform: rotate(-5deg) translateY(-2px); } 75% { transform: rotate(5deg) translateY(2px); } }
+@keyframes chip-swell { 50% { transform: scale(1.13); } }
+
+/* ---------- Sound sliders: the icon is a drawing of the effect, redrawn from the value ---------- */
+#sliders { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+#sliders .slider { --accent: #5ef2ff; grid-template-columns: 52px minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: 1px 11px; padding: 8px 12px 6px 8px;
+  border: 1px solid var(--line); border-radius: 12px; background: rgba(9, 11, 19, .7); font-size: 13px; color: #d5d9ea; cursor: pointer; transition: border-color .2s; }
+#sliders .slider:hover, #sliders .slider:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+#sliders .sg { grid-row: 1 / 3; width: 52px; height: 36px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 9%, #05060a); overflow: hidden; }
+#sliders .sg path { fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transform-box: view-box; transform-origin: center; }
+#sliders .slider > span { color: inherit; white-space: nowrap; }
+#sliders .slider.touched > span::after { content: 'yours'; margin-left: 7px; font-size: 10.5px; padding: 1px 6px; border-radius: 8px; color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
+#sliders .slider output { grid-area: 1 / 3; color: #fff; font-weight: 600; }
+#sliders input[type=range] { grid-area: 2 / 2 / 3 / 4; height: 20px; margin: 0; background: none; cursor: pointer; }
+#sliders input[type=range]:focus { outline: none; }
+#sliders input[type=range]::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(90deg, var(--accent) calc(var(--v, 0) * 100%), var(--line2) 0); }
+#sliders input[type=range]::-webkit-slider-thumb { width: 15px; height: 15px; margin-top: -5px; background: #fff; border: 3px solid var(--accent); box-shadow: 0 0 9px color-mix(in srgb, var(--accent) 65%, transparent); }
+#sliders input[type=range]:focus-visible::-webkit-slider-thumb { outline: 2px solid #fff; outline-offset: 2px; }
+#sliders input[type=range]::-moz-range-track { height: 5px; border-radius: 3px; background: linear-gradient(90deg, var(--accent) calc(var(--v, 0) * 100%), var(--line2) 0); }
+#sliders input[type=range]::-moz-range-thumb { width: 10px; height: 10px; background: #fff; border: 3px solid var(--accent); border-radius: 50%; }
+#sliders [data-fx="Grit"] { --accent: #ff6a5c; } #sliders [data-fx="Space"] { --accent: #b98cff; } #sliders [data-fx="Energy"] { --accent: #4cf0a0; }
+#sliders [data-fx="Tone"] { --accent: #ffd34d; } #sliders [data-fx="Wah"] { --accent: #ff8a3d; } #sliders [data-fx="Chorus"] { --accent: #5ef2ff; }
+#sliders [data-fx="Phaser"] { --accent: #ff7ad9; } #sliders [data-fx="Echo"] { --accent: #7c9bff; } #sliders [data-fx="Lo-fi"] { --accent: #d9b48a; }
+#sliders [data-fx="Human feel"] { --accent: #b6ff5c; }
+
+[data-fx="Grit"]:hover .sg path { animation: sg-buzz .12s linear 5; }
+[data-fx="Space"]:hover .sg path { transform-origin: 18% 50% !important; animation: sg-expand .9s ease-out; }
+[data-fx="Energy"]:hover .sg path { transform-origin: 50% 88% !important; animation: sg-pump .3s ease-out 3; }
+[data-fx="Tone"]:hover .sg path { animation: sg-open .8s ease-in-out; }
+[data-fx="Wah"]:hover .sg path { animation: sg-wah .9s ease-in-out; }
+[data-fx="Chorus"]:hover .sg path { animation: sg-shimmer .9s ease-in-out; }
+[data-fx="Phaser"]:hover .sg path { animation: sg-slide 1s ease-in-out; }
+[data-fx="Echo"]:hover .sg path { animation: sg-repeat .9s steps(1); }
+[data-fx="Lo-fi"]:hover .sg path { animation: sg-tape 1s ease-in-out; }
+[data-fx="Human feel"]:hover .sg path { animation: sg-loose .8s ease-in-out; }
+@keyframes sg-buzz { 25% { transform: translate(1.5px, -1.5px); } 75% { transform: translate(-1.5px, 1.5px); } }
+@keyframes sg-expand { from { transform: scale(.25); opacity: 1; } 70% { transform: scale(1.12); opacity: .6; } to { transform: none; } }
+@keyframes sg-pump { from { transform: scaleY(.55); } }
+@keyframes sg-open { 50% { transform: translateX(9px); } }
+@keyframes sg-wah { 25% { transform: translateX(-9px); } 70% { transform: translateX(9px); } }
+@keyframes sg-shimmer { 30% { transform: scaleY(1.3) translateX(-2px); } 65% { transform: scaleY(.7) translateX(2px); } }
+@keyframes sg-slide { 50% { transform: translateX(-12px); } }
+@keyframes sg-repeat { 0% { opacity: 1; } 20% { opacity: .15; } 40% { opacity: .8; } 60% { opacity: .15; } 80% { opacity: .5; } }
+@keyframes sg-tape { 25% { transform: skewX(14deg); } 55% { transform: skewX(-10deg) translateY(1.5px); } 80% { transform: skewX(4deg); } }
+@keyframes sg-loose { 20% { transform: rotate(5deg); } 50% { transform: rotate(-4deg) translateX(2px); } 80% { transform: rotate(2deg); } }
+
+/* Side by side, step 1 uses the height step 2 now has: roomier tiles and a longer instrument list. */
+@media (min-width: 961px) {
+  #panel1 .cat { padding: 17px 4px; }
+  #panel1 .inst-list { max-height: 470px; }
+}
+#panel1 .inst-list { scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+
+@media (max-width: 520px) {
+  .groove { --R: 112px; gap: 12px; padding: 12px 10px; }
+  .gv-core b { font-size: 16px; } .gv-core small { font-size: 8px; }
+  .gv-hit { width: 7px; height: 7px; margin: -3.5px; } .gv-hit.k { width: 9px; height: 9px; margin: -4.5px; } .gv-hit.h { width: 4px; margin: -3.5px -2px; }
+  .gv-name { font-size: 20px; }
+  .groove .genre-desc { -webkit-line-clamp: 3; min-height: 4.35em; }
+  .gv-facts { white-space: normal; min-height: 2.8em; font-size: 12.5px; }
+  .gv-key { gap: 9px; }
+  .fam-rail { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #panel2 .genre-chip { padding: 8px 13px; }
+  #sliders { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gv-hit, .groove.land *, .fam svg *, #panel2 .genre-chip, #sliders .sg path { animation: none !important; }
+  .gv-hit { opacity: .9; }
+  .gv-needle { display: none; }
+}

@@ -10,6 +10,7 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <link rel="stylesheet" href="css/app.css" />
+  <link rel="stylesheet" href="css/style-deck.css" />
   <link rel="stylesheet" href="css/steps.css" />
   <!-- Audio engine: Tone.js (MIT license) -->
   <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>
@@ -131,9 +132,18 @@
     <!-- Step 2 -->
     <section class="panel" id="panel2" data-step="2">
       <h2><span class="num">2</span> Pick a style</h2>
+      <div id="groove" class="groove">
+        <div class="gv-ring" aria-hidden="true"></div>
+        <div class="gv-info">
+          <div class="gv-top"><span class="gv-fam"></span><span class="gv-flag"></span></div>
+          <div class="gv-name"></div>
+          <p id="genreDesc" class="genre-desc"></p>
+          <div class="gv-facts"></div>
+          <div class="gv-key"><span class="h"><i></i>Hats</span><span class="s"><i></i>Snare, perc</span><span class="k"><i></i>Kick</span></div>
+        </div>
+      </div>
       <input id="genreSearch" class="search" placeholder="Search styles: trap, jazz, drum and bass…" />
       <div id="genres" class="genre-wrap"></div>
-      <p id="genreDesc" class="genre-desc"></p>
       <label class="field-label" for="describe">Describe the sound you hear in your head</label>
       <textarea id="describe" rows="2" placeholder="Screaming psychedelic lead, heavy fuzz, wah sweeps, loud tube amp, raw"></textarea>
       <div id="sliders" class="sliders"></div>
