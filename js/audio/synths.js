@@ -29,8 +29,8 @@ function poly(synth, extra = []) {
 
 // Levels are matched by measured loudness. Each synth plays a standard phrase at velocity 0.75 through its
 // own effects chain (reverb off, volume 0.8), and lands at, in LUFS (BS.1770):
-//   basses and leads -21, about the same as the recorded basses and solo instruments; pads and chords -19;
-//   808 -15 and sub -17, hotter on purpose because they are the low end of their styles.
+//   leads -20, on top; basses, pads and chords -21 (the recorded basses are -20 to -22, solo instruments -21 to -28);
+//   808 and sub -15, hotter on purpose because they are the low end of their styles.
 // Before, they ranged from -11 (808) to -36 (soft bell), so a bell melody vanished under its own bass.
 // After changing a synth's oscillator, envelope or filter, measure it again.
 export function createSynth(preset) {
@@ -50,7 +50,7 @@ export function createSynth(preset) {
     }
     case 'sub': {
       const s = new T.MonoSynth({
-        oscillator: { type: 'sine' }, volume: -9.3,
+        oscillator: { type: 'sine' }, volume: -7.1,
         envelope: { attack: 0.01, decay: 0.2, sustain: 0.9, release: 0.25 },
         filter: { type: 'lowpass', frequency: 1200 }, filterEnvelope: { baseFrequency: 1200, octaves: 0 },
       });
@@ -84,46 +84,46 @@ export function createSynth(preset) {
       return mono(s);
     }
     case 'supersaw': {
-      const s = new T.PolySynth(T.Synth, { oscillator: { type: 'fatsawtooth', count: 5, spread: 40 }, envelope: { attack: 0.01, decay: 0.3, sustain: 0.65, release: 0.6 }, volume: -9.7 });
+      const s = new T.PolySynth(T.Synth, { oscillator: { type: 'fatsawtooth', count: 5, spread: 40 }, envelope: { attack: 0.01, decay: 0.3, sustain: 0.65, release: 0.6 }, volume: -12 });
       s.maxPolyphony = 24;
       return poly(s);
     }
     case 'sawlead': {
-      const s = new T.PolySynth(T.Synth, { oscillator: { type: 'fatsawtooth', count: 2, spread: 14 }, envelope: { attack: 0.01, decay: 0.2, sustain: 0.7, release: 0.25 }, volume: -6.5 });
+      const s = new T.PolySynth(T.Synth, { oscillator: { type: 'fatsawtooth', count: 2, spread: 14 }, envelope: { attack: 0.01, decay: 0.2, sustain: 0.7, release: 0.25 }, volume: -5.3 });
       return poly(s);
     }
     case 'squarelead': {
-      const s = new T.PolySynth(T.Synth, { oscillator: { type: 'square' }, envelope: { attack: 0.005, decay: 0.15, sustain: 0.6, release: 0.2 }, volume: -14.5 });
+      const s = new T.PolySynth(T.Synth, { oscillator: { type: 'square' }, envelope: { attack: 0.005, decay: 0.15, sustain: 0.6, release: 0.2 }, volume: -13.4 });
       return poly(s);
     }
     case 'pluck': {
-      const s = new T.PolySynth(T.Synth, { oscillator: { type: 'fattriangle', count: 3, spread: 18 }, envelope: { attack: 0.002, decay: 0.28, sustain: 0.05, release: 0.3 }, volume: 4.8 });
+      const s = new T.PolySynth(T.Synth, { oscillator: { type: 'fattriangle', count: 3, spread: 18 }, envelope: { attack: 0.002, decay: 0.28, sustain: 0.05, release: 0.3 }, volume: 6 });
       return poly(s);
     }
     case 'chip': {
-      const s = new T.PolySynth(T.Synth, { oscillator: { type: 'pulse', width: 0.25 }, envelope: { attack: 0.001, decay: 0.1, sustain: 0.5, release: 0.05 }, volume: -14.3 });
+      const s = new T.PolySynth(T.Synth, { oscillator: { type: 'pulse', width: 0.25 }, envelope: { attack: 0.001, decay: 0.1, sustain: 0.5, release: 0.05 }, volume: -13.1 });
       return poly(s);
     }
     case 'fmbell': {
       const s = new T.PolySynth(T.FMSynth, {
-        harmonicity: 3.01, modulationIndex: 12, volume: 0,
+        harmonicity: 3.01, modulationIndex: 12, volume: 1.2,
         envelope: { attack: 0.001, decay: 1.4, sustain: 0, release: 1.2 },
         modulationEnvelope: { attack: 0.002, decay: 0.4, sustain: 0, release: 0.3 },
       });
       return poly(s);
     }
     case 'softbell': {
-      const s = new T.PolySynth(T.AMSynth, { harmonicity: 2, volume: 5, envelope: { attack: 0.02, decay: 2, sustain: 0.1, release: 2 } });
+      const s = new T.PolySynth(T.AMSynth, { harmonicity: 2, volume: 6.2, envelope: { attack: 0.02, decay: 2, sustain: 0.1, release: 2 } });
       return poly(s);
     }
     case 'warmpad': {
-      const s = new T.PolySynth(T.Synth, { oscillator: { type: 'fatsawtooth', count: 3, spread: 22 }, envelope: { attack: 0.6, decay: 0.5, sustain: 0.8, release: 1.8 }, volume: -9.7 });
+      const s = new T.PolySynth(T.Synth, { oscillator: { type: 'fatsawtooth', count: 3, spread: 22 }, envelope: { attack: 0.6, decay: 0.5, sustain: 0.8, release: 1.8 }, volume: -12 });
       const f = new T.Filter({ type: 'lowpass', frequency: 1600, Q: 0.6 });
       s.connect(f);
       return poly(s, [f]);
     }
     case 'darkpad': {
-      const s = new T.PolySynth(T.Synth, { oscillator: { type: 'fattriangle', count: 3, spread: 30 }, envelope: { attack: 0.8, decay: 0.6, sustain: 0.8, release: 2.2 }, volume: -10.3 });
+      const s = new T.PolySynth(T.Synth, { oscillator: { type: 'fattriangle', count: 3, spread: 30 }, envelope: { attack: 0.8, decay: 0.6, sustain: 0.8, release: 2.2 }, volume: -12.6 });
       const f = new T.Filter({ type: 'lowpass', frequency: 750, Q: 1 });
       s.connect(f);
       return poly(s, [f]);
