@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="css/app.css" />
   <link rel="stylesheet" href="css/steps.css" />
   <!-- Audio engine: Tone.js (MIT license) -->
+  <link rel="stylesheet" href="css/prompt.css" />
   <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>
 </head>
 <body>
@@ -101,20 +102,27 @@
     <!-- Prompt studio: type an idea, get stems or a whole instrumental -->
     <section class="panel wide prompt-panel" id="promptPanel">
       <h2><span class="num">✦</span> Describe your idea</h2>
-      <p class="muted small">Type what you want: a section, instruments, a style, artists whose style inspires you, tempo, key or mood. It uses your recording too, if you made one. Artist names guide the style only; every note is new.</p>
+      <p class="pf-lead">Type it the way you'd say it. The words that light up are the ones Humwave will use.</p>
       <div class="prompt-row">
-        <textarea id="promptText" rows="2" placeholder="8-bar intro, bluesy guitar riff in the style of Jimi Hendrix and Stevie Ray Vaughan"></textarea>
+        <div class="pf-field">
+          <i class="pf-ring" aria-hidden="true"></i>
+          <div class="pf-mirror" aria-hidden="true"></div>
+          <textarea id="promptText" rows="2" spellcheck="false" aria-label="Describe your idea" placeholder="8-bar intro, bluesy guitar riff in the style of Jimi Hendrix and Stevie Ray Vaughan"></textarea>
+        </div>
         <div class="prompt-btns">
-          <button id="promptBuild" class="btn primary">✦ Build &amp; play</button>
-          <button id="songBuild" class="btn" title="Drums, bass, chords, melody and effects, arranged into Intro, Verse, Hook and Outro">Make the whole song</button>
+          <button id="promptBuild" class="btn primary pf-build"><span class="pf-blocks" aria-hidden="true"><i></i><i></i><i></i><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg></span><span>Build &amp; play</span></button>
+          <button id="songBuild" class="btn pf-song" title="Drums, bass, chords, melody and effects, arranged into Intro, Verse, Hook and Outro"><span>Make the whole song</span><span class="pf-road" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>
         </div>
       </div>
+      <div id="decoder" class="pf-deck" role="group" aria-label="What Humwave understood. Tap a tile to add or change it."></div>
+      <h3 class="pf-try">Or start from one of these</h3>
       <div id="promptExamples" class="prompt-examples"></div>
       <div id="promptResult" class="prompt-result" hidden>
         <span id="promptUnderstood"></span>
-        <button id="promptAgain" class="btn small">Try another version</button>
-        <button id="promptUndo" class="btn small">Undo</button>
+        <button id="promptAgain" class="btn small pf-again"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1.4"/><circle cx="15" cy="15" r="1.4"/><circle cx="15" cy="9" r="1.4"/><circle cx="9" cy="15" r="1.4"/></svg>Try another version</button>
+        <button id="promptUndo" class="btn small pf-undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 1 2.2 5.1"/><path d="M5 6.5V12h5.5"/></svg>Undo</button>
       </div>
+      <p class="pf-note">If you recorded a hum or a beat, it uses that too. Artist names guide the style only; every note is new.</p>
     </section>
 
     <!-- Step 1 -->

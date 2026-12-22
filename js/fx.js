@@ -136,6 +136,305 @@ document.addEventListener('pointerdown', (e) => {
 });
 document.addEventListener('animationend', (e) => { if (e.animationName === 'fx-pop') e.target.classList.remove('fx-pop'); });
 
+// ---------- Prompt panel: it reads along while you type ----------
+// The words Humwave will use light up inside the text box, and six tiles show what they add up to. Nothing here
+// guesses: it asks the composer's own parser (parsePrompt / blendStyle), so what lights up is what gets built.
+// Tap an empty tile to add a word, tap again for another one; tap a tile you wrote yourself to select its words.
+// (Imports are hoisted; they sit here, as namespaces, so this block stays in one piece.)
+import * as composer from './compose.js';
+import * as theory from './theory.js';
+import * as sounds from './data/instruments.js';
+
+(function promptPanel() {
+  const panel = document.getElementById('promptPanel');
+  const box = document.getElementById('promptText');
+  const deck = document.getElementById('decoder');
+  const examples = document.getElementById('promptExamples');
+  const mirror = panel && panel.querySelector('.pf-mirror');
+  if (!box || !deck || !mirror || !examples) return;
+
+  const SVG = (inner) => `<svg viewBox="0 0 48 32" aria-hidden="true">${inner}</svg>`;
+  const whites = [0, 2, 4, 5, 7, 9, 11], blacks = [1, 3, 6, 8, 10];
+  const keys = whites.map((n, i) => `<rect data-n="${n}" x="${3 + i * 6}" y="4" width="5.4" height="24" rx="1.2"/>`).join('')
+    + blacks.map((n) => `<rect class="blk" data-n="${n}" x="${3 + (whites.indexOf(n - 1) + 1) * 6 - 2}" y="4" width="3.6" height="14" rx="1"/>`).join('');
+  // id, label, picture (each has its own motion in css/prompt.css), words a tap adds
+  const TILES = [
+    ['where', 'Part', SVG('<rect x="2" y="9" width="9" height="14" rx="2"/><rect x="13.5" y="9" width="9" height="14" rx="2"/><rect x="25" y="9" width="9" height="14" rx="2"/><rect x="36.5" y="9" width="9" height="14" rx="2"/><path class="head" d="M1 4v24"/>'), ['full instrumental', '8-bar intro', '8-bar verse', '4-bar hook']],
+    ['style', 'Style', SVG('<circle cx="22" cy="16" r="13"/><g class="disc"><path d="M22 7a9 9 0 0 1 9 9M22 25a9 9 0 0 1-9-9"/><circle cx="22" cy="16" r="3.4"/></g><path class="arm" d="M42 4v11l-8 6"/>'), ['trap', 'lo-fi', 'house', 'jazz', 'synthwave', 'afrobeats']],
+    ['band', 'Band', SVG('<rect data-r="drums" x="4" y="4" width="6" height="24" rx="3"/><rect data-r="bass" x="13" y="4" width="6" height="24" rx="3"/><rect data-r="chords" x="22" y="4" width="6" height="24" rx="3"/><rect data-r="melody" x="31" y="4" width="6" height="24" rx="3"/><rect data-r="sfx" x="40" y="4" width="6" height="24" rx="3"/>'), ['drums and a bassline', 'piano chords', 'a flute melody', 'a guitar riff']],
+    ['tempo', 'Tempo', SVG('<path class="floor" d="M5 28h38"/><path class="arc" d="M7 26C11 2 20 2 24 26C28 2 37 2 41 26"/><g class="hop"><circle cx="24" cy="24" r="3.6"/></g>'), ['90 bpm', '120 bpm', '140 bpm', '174 bpm']],
+    ['key', 'Key', SVG(keys), ['A minor', 'C major', 'F# minor', 'G major']],
+    ['mood', 'Mood', SVG('<g class="rays"><path d="M24 1.5v3M24 27.5v3M9.5 16h3M35.5 16h3M13.8 5.8l2.1 2.1M32.1 24.1l2.1 2.1M13.8 26.2l2.1-2.1M32.1 7.9l2.1-2.1"/></g><mask id="pfMoon"><rect width="48" height="32" fill="#fff"/><circle class="bite" cx="24" cy="16" r="8" fill="#000"/></mask><circle class="orb" cx="24" cy="16" r="8.5" mask="url(#pfMoon)"/>'), ['dark', 'chill', 'uplifting', 'dreamy', 'funky', 'hype']],
+  ];
+  const tiles = {};
+  TILES.forEach(([id, label, svg, adds]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `pf-tile pf-${id}`;
+    b.innerHTML = `<span class="pf-pic">${svg}</span><span class="pf-txt"><span class="pf-lbl">${label}</span><b class="pf-val"></b><span class="pf-sub"></span></span><span class="pf-plus" aria-hidden="true"></span>`;
+    b.onclick = () => tap(id);
+    deck.append(b);
+    tiles[id] = { el: b, adds, next: 0, added: '', on: false, val: b.querySelector('.pf-val'), sub: b.querySelector('.pf-sub') };
+  });
+
+  deck.addEventListener('animationend', (e) => { if (e.animationName === 'pf-nope') e.target.classList.remove('nope'); });
+
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const EMPTY = composer.parsePrompt('');
+  const read = (text) => {
+    const s = composer.parsePrompt(text);
+    return {
+      spec: s, where: [s.section, s.bars], style: [s.genreId, s.artists.map((a) => a.id || a.label)], band: s.parts,
+      tempo: s.bpm, key: [s.key, s.scale], mood: [s.mood, sounds.parseSoundWords(text)],
+    };
+  };
+
+  // Which tiles did the person actually set (rather than leave to Humwave)?
+  function saidIn(r, text, adding) {
+    const s = r.spec;
+    // An idea with no parts and no section becomes a whole song by default; naming a part tells the two apart.
+    const song = s.section === 'song' && composer.parsePrompt(`${text} drums`).section === 'song';
+    return {
+      where: song || (!!s.section && s.section !== 'song') || !!s.bars,
+      style: !!s.genreId || s.artists.length > 0,
+      band: !same(s.parts, EMPTY.parts),
+      tempo: !!s.bpm && !adding,
+      key: s.key != null && !adding,
+      mood: !same(r.mood, [EMPTY.mood, {}]),
+    };
+  }
+
+  // A word belongs to a tile if leaving it out changes that tile. Words that repeat each other hide in that test,
+  // so the rest are also read on their own and matched if they agree with the whole idea.
+  const ORDER = ['key', 'tempo', 'where', 'style', 'band', 'mood'];
+  function wordsOf(text, full, said) {
+    const words = [...text.matchAll(/[^\s,.;:!?]+(?:[.:][^\s,.;:!?]+)*/g)].slice(0, 60).map((m) => ({ at: m.index, end: m.index + m[0].length, text: m[0], tile: null }));
+    const roles = full.band.map((p) => p.role);
+    const lower = text.toLowerCase();
+    // Whole artist names, not only the part that settles who it is.
+    full.spec.artists.forEach((a) => {
+      const n = a.names.filter((x) => lower.includes(x)).sort((x, y) => y.length - x.length)[0];
+      if (n) words.forEach((w) => { const at = lower.indexOf(n); if (w.end > at && w.at < at + n.length) w.tile = 'style'; });
+    });
+    words.forEach((w) => {
+      if (w.tile) return;
+      const r = read(`${text.slice(0, w.at)}§${text.slice(w.end)}`);
+      w.tile = ORDER.find((k) => said[k] && !same(r[k], full[k])) || null;
+      if (w.tile) return;
+      const own = read(w.text), section = composer.parsePrompt(`${w.text} drums`).section;
+      if (said.where && section && section === full.spec.section) w.tile = 'where';
+      else if (said.style && own.spec.genreId && own.spec.genreId === full.spec.genreId) w.tile = 'style';
+      else if (said.band && !same(own.band, EMPTY.parts) && own.band.every((p) => roles.includes(p.role))) w.tile = 'band';
+      else if (said.mood && !same(own.mood, [EMPTY.mood, {}])) w.tile = 'mood';
+    });
+    return words;
+  }
+
+  let words = [], lastSig = '', fresh = true;
+  function refresh() {
+    const app = window.humwave;
+    if (!app) return;
+    const st = app.state;
+    const text = box.value;
+    // Same rule as main.js: "add", "also", "plus"... keep the current song, with its tempo and key.
+    const adding = st.stems.length > 0 && /\b(add|also|plus|layer|on top|with my|to my)\b/i.test(text);
+    const p = st.project;
+    const sig = [text, adding, st.genreId, p.bpm, p.key, p.scale].join('|');
+    if (sig === lastSig) return;
+    lastSig = sig;
+    const r = read(text), s = r.spec;
+    const said = saidIn(r, text, adding);
+    const style = composer.blendStyle(s, st.genreId);
+    const bpm = adding ? p.bpm : s.bpm || Math.round((style.bpm[0] + style.bpm[1]) / 2);
+    const key = adding || s.key == null ? p.key : s.key;
+    const scale = adding ? p.scale : s.scale || style.scale;
+    const auto = 'Humwave picks';
+
+    const roles = [...new Set(s.parts.map((x) => x.role))];
+    const NAME = { drums: 'Drums', bass: 'Bass', chords: 'Chords', melody: 'Melody', sfx: 'Effects' };
+    const names = s.parts.map((x) => (x.inst === 'guitar' ? 'Guitar' : x.inst ? sounds.instrumentById(x.inst).name : NAME[x.role]));
+    const moodWords = [];
+    const bright = style.fx.bright == null ? 0.5 : style.fx.bright;
+
+    const old = Object.fromEntries(ORDER.map((k) => [k, tiles[k].on]));
+    words = text.trim() ? wordsOf(text, r, said) : [];
+    words.forEach((w) => { if (w.tile === 'mood') moodWords.push(w.text.replace(/[^\p{L}\p{N}&'-]/gu, '')); });
+    const set = (id, val, sub) => {
+      const t = tiles[id];
+      if (t.val.textContent !== val && !fresh && !reduce.matches) { t.val.classList.remove('flip'); void t.val.offsetWidth; t.val.classList.add('flip'); }
+      t.val.textContent = val;
+      t.sub.textContent = sub;
+      t.on = said[id];
+      t.el.classList.toggle('on', said[id]);
+    };
+    const barsSub = s.bars ? `${s.bars} bar${s.bars > 1 ? 's' : ''}` : '';
+    set('where', s.section === 'song' ? 'Whole song' : s.section || 'Every part', said.where ? barsSub || 'You chose this' : auto);
+    set('style', style.name, s.artists.length ? `Like ${s.artists.map((a) => a.label).join(' + ')}` : said.style ? 'You chose this' : 'From step 2');
+    set('band', said.band ? names.slice(0, 2).join(', ') + (names.length > 2 ? ` +${names.length - 2}` : '') : 'Full band', said.band ? `${names.length} part${names.length > 1 ? 's' : ''}` : s.section === 'song' && said.where ? 'Everyone plays' : auto);
+    set('tempo', `${bpm} BPM`, adding ? 'From your song' : said.tempo ? 'You chose this' : 'Fits the style');
+    set('key', `${theory.NOTE_NAMES[key]} ${(theory.SCALE_LABELS[scale] || scale).toLowerCase()}`, adding ? 'From your song' : said.key ? 'You chose this' : 'Fits the style');
+    set('mood', moodWords.length ? cap(moodWords.slice(0, 3).join(', ')) : said.mood ? 'Set by your words' : 'Open', said.mood ? 'You chose this' : auto);
+
+    // The pictures show the real values.
+    const segs = tiles.where.el.querySelectorAll('rect');
+    ['Intro', 'Verse', 'Hook', 'Outro'].forEach((n, i) => segs[i].classList.toggle('lit', !s.section || s.section === 'song' || s.section === n));
+    tiles.band.el.querySelectorAll('rect').forEach((e) => e.classList.toggle('lit', roles.includes(e.dataset.r) || (e.dataset.r === 'sfx' && s.section === 'song')));
+    tiles.tempo.el.style.setProperty('--beat', `${(60 / bpm).toFixed(3)}s`);
+    tiles.key.el.querySelectorAll('rect').forEach((e) => e.classList.toggle('lit', +e.dataset.n === key));
+    tiles.mood.el.style.setProperty('--bite', `${4 + bright * 18}px`);
+    tiles.mood.el.style.setProperty('--sun', Math.max(0, (bright - 0.4) / 0.6).toFixed(2));
+    // Words the composer would ignore are not offered: a whole song always gets the full band, and an idea added
+    // to a song keeps that song's tempo and key.
+    tiles.band.lock = said.where && s.section === 'song' ? 'A whole song always has the full band' : '';
+    tiles.tempo.lock = adding ? 'You are adding to your song, so its tempo stays' : '';
+    tiles.key.lock = adding ? 'You are adding to your song, so its key stays' : '';
+    Object.entries(tiles).forEach(([id, t]) => {
+      t.el.classList.toggle('locked', !!t.lock);
+      t.el.dataset.tip = t.lock ? t.lock : !t.on ? `Add a ${id === 'where' ? 'part of the song' : id} to your idea`
+        : t.added && text.includes(t.added) ? 'Try another one' : 'Show me the words that set this';
+    });
+
+    drawMirror(text);
+    if (!fresh) ORDER.filter((k) => said[k] && !old[k]).forEach(spark);
+    fresh = false;
+  }
+
+  // The coloured light behind the words: a copy of the text with the same line breaks, under the real one.
+  function drawMirror(text) {
+    const out = [];
+    let at = 0;
+    words.forEach((w, i) => {
+      if (!w.tile) return;
+      const joined = words[i - 1] && words[i - 1].tile === w.tile; // neighbours share one light
+      const gap = text.slice(at, w.at);
+      if (joined) out[out.length - 1].append(gap); else out.push(gap);
+      if (joined) out[out.length - 1].append(w.text);
+      else {
+        const m = document.createElement('mark');
+        m.className = `pf-${w.tile}`;
+        m.dataset.tile = w.tile;
+        m.append(w.text);
+        out.push(m);
+      }
+      at = w.end;
+    });
+    mirror.replaceChildren(...out, `${text.slice(at)}\u200b`);
+    mirror.scrollTop = box.scrollTop;
+  }
+
+  // A newly understood word throws a spark from the text down into its tile.
+  function spark(id) {
+    const t = tiles[id].el;
+    if (reduce.matches || document.hidden) return;
+    t.classList.remove('caught'); void t.offsetWidth; t.classList.add('caught');
+    const m = mirror.querySelector(`mark.pf-${id}`);
+    if (!m) return;
+    const a = m.getBoundingClientRect(), b = t.querySelector('.pf-pic').getBoundingClientRect();
+    if (b.top > innerHeight || a.bottom < 0) return;
+    const d = document.createElement('span');
+    d.className = 'pf-spark';
+    d.style.setProperty('--col', getComputedStyle(t).getPropertyValue('--c'));
+    fxLayer().appendChild(d);
+    const x0 = a.left + a.width / 2, y0 = a.bottom, x1 = b.left + b.width / 2, y1 = b.top + b.height / 2;
+    d.animate([
+      { transform: `translate(${x0}px, ${y0}px) scale(.4)` },
+      { transform: `translate(${x0 + (x1 - x0) * 0.25}px, ${y0 + (y1 - y0) * 0.55}px) scale(1.3)`, offset: 0.45 },
+      { transform: `translate(${x1}px, ${y1}px) scale(.5)` },
+    ], { duration: 420, easing: 'cubic-bezier(.5,0,.3,1)', fill: 'both' });
+    setTimeout(() => d.remove(), 460);
+  }
+
+  function tap(id) {
+    refresh();
+    const t = tiles[id];
+    if (t.lock) {
+      if (!reduce.matches) { t.el.classList.remove('nope'); void t.el.offsetWidth; t.el.classList.add('nope'); }
+      return;
+    }
+    const text = box.value;
+    const mine = t.added && text.includes(t.added);
+    if (t.on && !mine) {
+      // Written by hand: select those words, ready to type over.
+      const run = [];
+      words.forEach((w, i) => { if (w.tile === id && (!run.length || words[i - 1] === run[run.length - 1])) run.push(w); });
+      box.focus();
+      if (run.length) box.setSelectionRange(run[0].at, run[run.length - 1].end);
+      return;
+    }
+    let word = t.adds[t.next++ % t.adds.length];
+    // A whole song would drop the instruments already named, so offer a single part instead.
+    if (word === 'full instrumental' && tiles.band.on) word = t.adds[t.next++ % t.adds.length];
+    if (mine) box.value = text.replace(t.added, () => word);
+    else box.value = text.trim() ? `${text.trimEnd().replace(/,$/, '')}, ${word}` : word;
+    t.added = word;
+    refresh();
+  }
+
+  let timer = 0;
+  const later = (ms) => { clearTimeout(timer); timer = setTimeout(refresh, ms); };
+  box.addEventListener('input', () => {
+    // Keep the light under the letters at once; read the meaning when the typing pauses.
+    let i = 0;
+    const text = box.value;
+    words = words.filter((w) => { const at = text.indexOf(w.text, i); if (at < 0) return false; w.at = at; w.end = at + w.text.length; i = w.end; return true; });
+    drawMirror(text);
+    later(140);
+  });
+  box.addEventListener('scroll', () => { mirror.scrollTop = box.scrollTop; }, { passive: true });
+  examples.addEventListener('click', () => later(0));
+  // Style, tempo and key can also change elsewhere on the page.
+  document.addEventListener('click', () => later(60));
+  document.addEventListener('change', () => later(60));
+
+  // Pointing at a tile brightens its words, and the other way round.
+  deck.addEventListener('pointerover', (e) => { const t = e.target.closest('.pf-tile'); mirror.dataset.focus = t ? t.className.match(/pf-(where|style|band|tempo|key|mood)/)[1] : ''; });
+  deck.addEventListener('pointerleave', () => { mirror.dataset.focus = ''; });
+
+  // Example cards: each idea gets its own moving picture.
+  const PICS = [
+    [/guitar|hendrix/i, 'string', '<path class="st s1" d="M2 7h28"/><path class="st s2" d="M2 14h28"/><path class="st s3" d="M2 21h28"/><path class="pick" d="M13 2l7 0-3.5 7z"/>'],
+    [/trap|808/i, 'boom', '<circle class="r1" cx="16" cy="14" r="12"/><circle class="r2" cx="16" cy="14" r="8"/><circle class="core" cx="16" cy="14" r="4"/>'],
+    [/lo-?fi|nujabes/i, 'vinyl', '<g class="spin"><circle cx="16" cy="14" r="12"/><path d="M16 6a8 8 0 0 1 8 8M16 22a8 8 0 0 1-8-8"/></g><circle class="core" cx="16" cy="14" r="2.5"/>'],
+    [/edm|synth/i, 'stairs', '<path class="b1" d="M4 26v-6"/><path class="b2" d="M12 26V15"/><path class="b3" d="M20 26V10"/><path class="b4" d="M28 26V3"/>'],
+    [/funk|daft/i, 'ball', '<path class="cord" d="M16 0v5"/><g class="turn"><circle cx="16" cy="15" r="10"/><path d="M6 15h20M8 9.5h16M8 20.5h16"/><path class="mer" d="M16 5c-7 6-7 14 0 20M16 5c7 6 7 14 0 20"/></g>'],
+    [/cinematic|epic|zimmer/i, 'peak', '<circle class="sun" cx="16" cy="15" r="6"/><path class="hill" d="M1 26l9-13 6 8 5-6 10 11z"/>'],
+  ];
+  function dress() {
+    examples.querySelectorAll('button:not([data-pf])').forEach((b) => {
+      const text = b.textContent;
+      const pic = PICS.find(([re]) => re.test(text)) || PICS[3];
+      b.dataset.pf = pic[1];
+      const s = document.createElement('span');
+      s.className = 'pf-ex';
+      s.innerHTML = `<svg viewBox="0 0 32 28" aria-hidden="true">${pic[2]}</svg>`;
+      b.prepend(s);
+    });
+  }
+  new MutationObserver(dress).observe(examples, { childList: true });
+  dress();
+
+  // Building: main.js marks the buttons "busy" while it writes the song and Play "loading" while sounds arrive.
+  const build = document.getElementById('promptBuild'), play = document.getElementById('playSong');
+  let until = 0, off = 0;
+  function state() {
+    const busy = build.classList.contains('busy');
+    if (busy && !panel.classList.contains('building')) { until = performance.now() + 1100; panel.classList.add('building'); }
+    if (!panel.classList.contains('building')) return;
+    clearTimeout(off);
+    if (busy || play.classList.contains('loading')) return;
+    off = setTimeout(() => { panel.classList.remove('building'); lastSig = ''; refresh(); }, Math.max(0, until - performance.now()));
+  }
+  const watch = new MutationObserver(state);
+  [build, play].forEach((n) => n && watch.observe(n, { attributes: true, attributeFilter: ['class'] }));
+
+  // Nothing moves while the panel is off screen.
+  if (window.IntersectionObserver) new IntersectionObserver(([e]) => panel.classList.toggle('pf-away', !e.isIntersecting)).observe(panel);
+
+  function cap(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }
+  // main.js publishes the app state once it has started.
+  (function start(n) { if (window.humwave) refresh(); else if (n < 100) setTimeout(() => start(n + 1), 50); })(0);
+})();
+
 // ---------- Bubble tooltips: replace the plain browser tooltip with a springy bubble ----------
 let bubble = null;
 let bubbleFor = null;
