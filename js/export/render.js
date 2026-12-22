@@ -4,11 +4,21 @@ import { MasterBus } from '../audio/fxchain.js';
 import { instrumentById } from '../data/instruments.js';
 import { stemEvents, songBeats, audibleStems } from '../song.js';
 
+// Browser compressors start fully closed and take about 0.2 s to open, which took 5-10 dB off the first
+// hit of every export. So the song starts after a short silence that lets them open, cut off afterwards.
+const RUN_IN = 0.25; // seconds, rounded up to whole transport ticks
+// Every sound passes three compressors (its stem's, the master's and the limiter), and each one delays it
+// by the 6 ms the Web Audio spec sets for looking ahead. Cut that too, so bar 1 starts at 0:00 in a DAW.
+const LOOK_AHEAD = 3 * 0.006;
+
 export async function renderStems(project, stems, { song = true, tail = 3, trim = false } = {}) {
   const T = window.Tone;
   const beats = song ? songBeats(project) : Math.max(...stems.map((s) => s.phrase.bars * 4));
   const spb = 60 / project.bpm;
-  const duration = beats * spb + tail;
+  const PPQ = T.getContext().transport.PPQ;
+  const runIn = Math.ceil((RUN_IN / spb) * PPQ); // ticks
+  const skip = (runIn / PPQ) * spb + LOOK_AHEAD; // seconds
+  const duration = skip + beats * spb + tail;
   const voices = [];
   const buffer = await T.Offline(async (ctx) => {
     const tr = ctx.transport || T.getContext().transport;
@@ -23,7 +33,7 @@ export async function renderStems(project, stems, { song = true, tail = 3, trim 
       await voice.complete; // every loudness layer and take, not just the quick-start core
       const evs = stemEvents(s, project, { song, loopBeats: beats });
       evs.forEach((e) => {
-        tr.schedule((time) => voice.play(e.m, time, e.d * spb, e.v, e), `${Math.round(e.t * tr.PPQ)}i`);
+        tr.schedule((time) => voice.play(e.m, time, e.d * spb, e.v, e), `${runIn + Math.round(e.t * tr.PPQ)}i`);
       });
     }
     tr.start(0);
@@ -33,6 +43,7 @@ export async function renderStems(project, stems, { song = true, tail = 3, trim 
   });
   let out = buffer.get ? buffer.get() : buffer;
   limitBuffer(out);
+  out = cutStart(out, skip);
   if (trim) out = trimSilence(out);
   return out;
 }
@@ -78,6 +89,14 @@ export function limitBuffer(buf, ceilingDb = -1) {
     for (const ch of chans) { let v = ch[i] * g; if (v > ceil) v = ceil; else if (v < -ceil) v = -ceil; ch[i] = v; }
   }
   return buf;
+}
+
+// Drops the first `sec` seconds.
+function cutStart(buf, sec) {
+  const from = Math.floor(sec * buf.sampleRate);
+  const out = new AudioBuffer({ length: buf.length - from, numberOfChannels: buf.numberOfChannels, sampleRate: buf.sampleRate });
+  for (let c = 0; c < buf.numberOfChannels; c++) out.copyToChannel(buf.getChannelData(c).subarray(from), c);
+  return out;
 }
 
 // Cuts the silence after the last sound (keeps a short ring-out and fades the very end).
