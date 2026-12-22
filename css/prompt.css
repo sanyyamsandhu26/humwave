@@ -1,0 +1,172 @@
+/* Prompt panel ("Describe your idea"): a text box that lights up the words it understands, six live tiles,
+   and example cards with their own pictures. Behaviour: the "Prompt panel" block in js/fx.js.
+   Only transform and opacity are animated, so the audio thread is left alone. */
+.pf-where { --c: #ff9d5c; } .pf-style { --c: #b98cff; } .pf-band { --c: #ff5f98; }
+.pf-tempo { --c: #4cf0a0; } .pf-key { --c: #74b2ff; } .pf-mood { --c: #ffe066; }
+
+.prompt-panel { padding: 22px; border-color: rgba(185, 140, 255, .3); background: radial-gradient(700px 260px at 15% 0%, rgba(185, 140, 255, .13), transparent 70%), radial-gradient(600px 260px at 95% 100%, rgba(255, 95, 152, .09), transparent 70%), rgba(14, 16, 27, .94); backdrop-filter: none; }
+.prompt-panel h2 { font-size: 26px; font-weight: 650; letter-spacing: -.4px; margin-bottom: 4px; }
+.prompt-panel .num { border-color: var(--violet); color: var(--violet); font-size: 14px; }
+.pf-lead { margin: 0 0 14px; font-size: 15px; color: #b9bed3; }
+.pf-note { margin: 14px 0 0; font-size: 13px; color: #9ba1b8; }
+.pf-try { margin: 18px 0 8px !important; font-size: 14px !important; color: #b9bed3 !important; }
+
+/* The text box. The mirror sits under the real text and carries only the light. */
+.pf-field { position: relative; flex: 1; min-width: 0; border-radius: 16px; padding: 1.5px; overflow: hidden; background: #333a55; isolation: isolate; transition: box-shadow .3s; }
+.pf-field:focus-within { box-shadow: 0 0 0 3px rgba(185, 140, 255, .22), 0 14px 40px -18px rgba(185, 140, 255, .8); }
+.pf-ring { position: absolute; z-index: -2; left: 50%; top: 50%; width: 130%; aspect-ratio: 1; translate: -50% -50%; opacity: 0; transition: opacity .3s; background: conic-gradient(#b98cff, #ff5f98, #ff9d5c, #4cf0a0, #74b2ff, #b98cff); }
+.pf-field:focus-within .pf-ring, .building .pf-ring { opacity: 1; animation: pf-turn 6s linear infinite; }
+.building .pf-ring { animation-duration: 1s; }
+@keyframes pf-turn { to { rotate: 360deg; } }
+.pf-field::before { content: ''; position: absolute; z-index: -1; inset: 1.5px; border-radius: 14.5px; background: #0a0c15; }
+.prompt-row .pf-field textarea { width: 100%; }
+.pf-field .pf-mirror, .prompt-row .pf-field textarea { display: block; margin: 0; padding: 16px 18px; border: 0; font: 500 19px/1.6 'Segoe UI', system-ui, -apple-system, sans-serif; letter-spacing: 0; white-space: pre-wrap; overflow-wrap: break-word; }
+.prompt-row .pf-field textarea { position: relative; background: none; color: #fff; min-height: 94px; max-height: 260px; height: 100%; resize: none; field-sizing: content; scrollbar-width: none; caret-color: var(--violet); box-shadow: none; }
+.prompt-row .pf-field textarea::placeholder { color: #7d839c; }
+.pf-mirror { position: absolute; inset: 1.5px; color: transparent; overflow: hidden; pointer-events: none; }
+.pf-mirror mark { color: transparent; border-radius: 6px; background: color-mix(in srgb, var(--c) 24%, transparent); box-shadow: inset 0 -2px var(--c), 0 0 16px -2px color-mix(in srgb, var(--c) 55%, transparent); -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: opacity .2s; }
+.pf-mirror:is([data-focus=where], [data-focus=style], [data-focus=band], [data-focus=tempo], [data-focus=key], [data-focus=mood]) mark { opacity: .25; }
+.pf-mirror[data-focus=where] .pf-where, .pf-mirror[data-focus=style] .pf-style, .pf-mirror[data-focus=band] .pf-band, .pf-mirror[data-focus=tempo] .pf-tempo, .pf-mirror[data-focus=key] .pf-key, .pf-mirror[data-focus=mood] .pf-mood { opacity: 1 !important; }
+
+/* Build: three blocks drop into place, then become the play arrow */
+.prompt-btns { width: 220px; }
+.prompt-btns .btn { flex: 1; min-height: 46px; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 15px; }
+.pf-build { background: linear-gradient(120deg, #8d5cf0, #e0447f) !important; border-color: transparent !important; box-shadow: 0 12px 30px -14px #c451c4; }
+.pf-blocks { position: relative; width: 22px; height: 22px; }
+.pf-blocks svg { position: absolute; inset: 0; fill: #fff; }
+.pf-blocks i { position: absolute; left: 3px; width: 16px; height: 5px; border-radius: 2px; background: #fff; opacity: 0; }
+.pf-blocks i:nth-child(1) { bottom: 1px; } .pf-blocks i:nth-child(2) { bottom: 8px; } .pf-blocks i:nth-child(3) { bottom: 15px; }
+.pf-build:hover .pf-blocks i, .building .pf-blocks i { animation: pf-stack 1.5s var(--snap) infinite; }
+.pf-blocks i:nth-child(2) { animation-delay: .12s !important; } .pf-blocks i:nth-child(3) { animation-delay: .24s !important; }
+.pf-build:hover svg, .building .pf-build svg { animation: pf-arrow 1.5s ease infinite; }
+@keyframes pf-stack { 0% { opacity: 0; transform: translateY(-16px); } 18%, 48% { opacity: 1; transform: none; } 60%, 100% { opacity: 0; transform: scaleX(.3); } }
+@keyframes pf-arrow { 0%, 48% { opacity: 0; transform: scale(.4); } 64%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+/* Whole song: a light drives through Intro, Verse, Hook, Outro */
+.pf-song { flex-direction: column; gap: 6px !important; border-color: #4a5274; }
+.pf-road { display: flex; gap: 4px; }
+.pf-road i { width: 26px; height: 4px; border-radius: 2px; background: #4a5274; position: relative; }
+.pf-road i::after { content: ''; position: absolute; inset: 0; border-radius: 2px; background: #ff9d5c; transform: scaleX(0); transform-origin: left; }
+.pf-road i:nth-child(2)::after { background: #ff5f98; } .pf-road i:nth-child(3)::after { background: #b98cff; } .pf-road i:nth-child(4)::after { background: #74b2ff; }
+.pf-song:hover .pf-road i::after, .building .pf-road i::after { animation: pf-drive 1.8s linear infinite; }
+.pf-road i:nth-child(2)::after { animation-delay: .25s !important; } .pf-road i:nth-child(3)::after { animation-delay: .5s !important; } .pf-road i:nth-child(4)::after { animation-delay: .75s !important; }
+@keyframes pf-drive { 0% { transform: scaleX(0); } 14%, 55% { transform: scaleX(1); opacity: 1; } 70%, 100% { transform: scaleX(1); opacity: 0; } }
+
+/* Tiles */
+.pf-deck { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.pf-tile { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; text-align: left; cursor: pointer; border-radius: 14px; border: 1px dashed #3d4460; background: rgba(255, 255, 255, .015); transition: transform .28s var(--spring), border-color .2s, background-color .2s; }
+.pf-tile:hover { transform: translateY(-3px); border-color: var(--c); }
+.pf-tile:active { transform: scale(.96); }
+.pf-tile:focus-visible, .prompt-examples button:focus-visible { outline: 2px solid var(--c, var(--violet)); outline-offset: 2px; }
+.pf-tile.on { border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); background: linear-gradient(170deg, color-mix(in srgb, var(--c) 20%, transparent), color-mix(in srgb, var(--c) 4%, transparent)); }
+.pf-tile::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; border: 2px solid var(--c); opacity: 0; pointer-events: none; }
+.pf-tile.caught::after { animation: pf-caught .7s .3s ease-out; }
+@keyframes pf-caught { 0% { opacity: 1; transform: scale(.94); } 100% { opacity: 0; transform: scale(1.1); } }
+.pf-pic svg { display: block; width: 54px; height: 36px; overflow: visible; fill: none; stroke: #5b6282; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.on .pf-pic svg { stroke: var(--c); }
+.pf-pic svg * { transform-box: fill-box; transform-origin: center; }
+.pf-txt { display: block; min-width: 0; }
+.pf-txt > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-lbl, .pf-sub { font-size: 13px; color: #9ba1b8; }
+.on .pf-lbl { color: var(--c); }
+.pf-val { font-size: 16px; font-weight: 600; color: #c3c8db; line-height: 1.45; }
+.on .pf-val { color: #fff; }
+.pf-val.flip { animation: pf-flip .35s var(--snap); }
+@keyframes pf-flip { from { opacity: 0; transform: translateY(9px); } }
+.pf-plus { position: absolute; right: 10px; top: 10px; width: 18px; height: 18px; border-radius: 50%; opacity: .75; transition: transform .35s var(--spring), opacity .2s; background: linear-gradient(#9ba1b8 0 0) 50%/10px 2px no-repeat, linear-gradient(#9ba1b8 0 0) 50%/2px 10px no-repeat; }
+.pf-tile:hover .pf-plus { transform: rotate(180deg) scale(1.25); }
+.on .pf-plus, .locked .pf-plus { opacity: 0; }
+.pf-tile.locked { border-style: solid; border-color: #2c334b; cursor: default; }
+.pf-tile.nope { animation: pf-nope .35s ease; }
+@keyframes pf-nope { 25% { transform: translateX(-5px); } 60% { transform: translateX(4px); } }
+
+/* Each picture shows its value and moves its own way */
+.pf-where rect.lit { fill: color-mix(in srgb, #5b6282 60%, transparent); } .pf-where.on rect.lit { fill: var(--c); }
+.pf-where .head { stroke: #fff; opacity: 0; } .pf-where.on .head, .pf-where:hover .head { opacity: 1; animation: pf-head 3s linear infinite; }
+@keyframes pf-head { to { transform: translateX(46px); } }
+.pf-style .arm { transform-origin: 100% 0 !important; transform: rotate(-22deg); transition: transform .5s var(--spring); }
+.pf-style.on .arm, .pf-style:hover .arm { transform: none; }
+.pf-style.on .disc, .pf-style:hover .disc { animation: pf-spin 2.4s linear infinite; }
+@keyframes pf-spin { to { transform: rotate(360deg); } }
+.pf-band rect { stroke: none; fill: #353b54; transform-origin: 50% 100% !important; transform: scaleY(.25); transition: transform .4s var(--spring); }
+.pf-band rect.lit { fill: #5b6282; transform: scaleY(.7); } .pf-band.on rect.lit { fill: var(--c); }
+.pf-band.on rect.lit, .pf-band:hover rect.lit { animation: pf-play .7s ease-in-out infinite alternate; }
+.pf-band rect:nth-child(2) { animation-duration: .95s !important; } .pf-band rect:nth-child(3) { animation-duration: 1.3s !important; } .pf-band rect:nth-child(4) { animation-duration: .55s !important; }
+@keyframes pf-play { from { transform: scaleY(.4); } to { transform: scaleY(1); } }
+.pf-tempo .arc { stroke-dasharray: 1 5; opacity: .7; } .pf-tempo .hop circle { fill: #5b6282; stroke: none; } .pf-tempo.on .hop circle { fill: var(--c); }
+.pf-tempo.on .hop, .pf-tempo:hover .hop { animation: pf-sway calc(var(--beat, .6s) * 2) linear infinite alternate; }
+.pf-tempo.on .hop circle, .pf-tempo:hover .hop circle { animation: pf-hop calc(var(--beat, .6s) / 2) cubic-bezier(.2, .6, .4, 1) infinite alternate; }
+@keyframes pf-sway { from { transform: translateX(-17px); } to { transform: translateX(17px); } }
+@keyframes pf-hop { to { transform: translateY(-18px); } }
+.pf-key rect { fill: #1b2033; stroke: #5b6282; stroke-width: 1; transform-origin: 50% 0 !important; } .pf-key .blk { fill: #5b6282; }
+.pf-key rect.lit { fill: #c3c8db; } .pf-key.on rect.lit { fill: var(--c); }
+.pf-key.on rect.lit, .pf-key:hover rect.lit { animation: pf-press 1.4s ease infinite; }
+@keyframes pf-press { 0%, 55%, 100% { transform: none; } 12%, 35% { transform: scaleY(.88); } }
+.pf-mood .orb { fill: #5b6282; stroke: none; } .pf-mood.on .orb { fill: var(--c); }
+.pf-mood .bite { stroke: none; transform: translate(var(--bite, 13px), -3px); transition: transform .7s var(--spring); }
+.pf-mood .rays { opacity: var(--sun, 0); }
+.pf-mood.on .rays, .pf-mood:hover .rays { animation: pf-spin 9s linear infinite; }
+
+.pf-spark { position: fixed; left: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%; background: radial-gradient(#fff 25%, var(--col) 60%, transparent 72%); pointer-events: none; }
+
+/* Building: the tiles fire one after another, like a machine starting up */
+.building .pf-tile { animation: pf-fire .9s ease-in-out infinite; }
+.building .pf-tile:nth-child(2) { animation-delay: .1s; } .building .pf-tile:nth-child(3) { animation-delay: .2s; } .building .pf-tile:nth-child(4) { animation-delay: .3s; } .building .pf-tile:nth-child(5) { animation-delay: .4s; } .building .pf-tile:nth-child(6) { animation-delay: .5s; }
+@keyframes pf-fire { 0%, 60%, 100% { transform: none; } 25% { transform: translateY(-7px) scale(1.03); } }
+
+/* Example cards */
+.prompt-examples { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 0; }
+.prompt-examples button { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border: 1px solid #2c334b; border-radius: 14px; background: rgba(255, 255, 255, .03); color: #c3c8db; font-size: 14px; line-height: 1.35; }
+.prompt-examples button:hover { background: rgba(185, 140, 255, .1); transform: translateY(-2px); }
+.pf-ex svg { display: block; width: 36px; height: 32px; overflow: visible; fill: none; stroke: var(--violet); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pf-ex svg * { transform-box: fill-box; transform-origin: center; }
+[data-pf=string] svg { stroke: #ff9d5c; } [data-pf=boom] svg { stroke: #ff5f98; } [data-pf=vinyl] svg { stroke: #74b2ff; } [data-pf=stairs] svg { stroke: #4cf0a0; } [data-pf=ball] svg { stroke: #ffe066; }
+.pf-ex .core, .pf-ex .pick, .pf-ex .sun { fill: currentColor; stroke: none; }
+.pf-ex .hill { fill: #0f1220; }
+[data-pf=string]:hover .st { animation: pf-twang .09s linear infinite alternate; } [data-pf=string]:hover .s2 { animation-duration: .12s; } [data-pf=string]:hover .s3 { animation-duration: .16s; }
+@keyframes pf-twang { from { transform: translateY(-1.3px); } to { transform: translateY(1.3px); } }
+.pf-ex .pick { transition: transform .35s var(--spring); } [data-pf=string]:hover .pick { transform: translateY(17px) rotate(12deg); }
+[data-pf=boom]:hover .r1 { animation: pf-boom .85s ease-out infinite; } [data-pf=boom]:hover .r2 { animation: pf-boom .85s .1s ease-out infinite; } [data-pf=boom]:hover .core { animation: pf-boom2 .85s ease-out infinite; }
+@keyframes pf-boom { 0% { transform: scale(.5); opacity: 1; } 100% { transform: scale(1.25); opacity: 0; } }
+@keyframes pf-boom2 { 0% { transform: scale(1.7); } 60%, 100% { transform: none; } }
+[data-pf=vinyl]:hover .spin { animation: pf-spin 1.8s linear infinite; }
+.pf-ex [class^=b] { stroke-width: 5; transform-origin: 50% 100%; } [data-pf=stairs]:hover [class^=b] { animation: pf-rise .8s ease-out infinite; }
+[data-pf=stairs]:hover .b2 { animation-delay: .08s; } [data-pf=stairs]:hover .b3 { animation-delay: .16s; } [data-pf=stairs]:hover .b4 { animation-delay: .24s; }
+@keyframes pf-rise { 0% { transform: scaleY(.15); } 45%, 100% { transform: none; } }
+[data-pf=ball]:hover .mer { animation: pf-mer .7s ease-in-out infinite alternate; } [data-pf=ball]:hover .turn { animation: pf-swing 1.4s ease-in-out infinite alternate; transform-origin: 50% -30%; }
+@keyframes pf-mer { from { transform: scaleX(1.35); } to { transform: scaleX(-1.35); } }
+@keyframes pf-swing { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
+.pf-ex .sun { transition: transform .9s var(--spring); color: #ffb35c; } [data-pf=peak]:hover .sun { transform: translateY(-9px) scale(1.25); }
+
+/* Result: the die rolls for another version, Undo winds back */
+.prompt-result { margin-top: 14px; padding: 12px 14px; border-radius: 14px; font-size: 14px; border: 1px solid rgba(76, 240, 160, .35); background: rgba(76, 240, 160, .07); animation: pf-flip .45s var(--snap); }
+.prompt-result .btn { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; padding: 7px 12px; }
+.prompt-result svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .7s var(--spring); }
+.prompt-result circle { fill: currentColor; stroke: none; }
+.pf-again:hover svg { transform: rotate(450deg) scale(1.15); } .pf-undo:hover svg { transform: rotate(-360deg); }
+
+.pf-away *, .pf-away *::after, :root:has(#recBtn.recording) .prompt-panel :is(*, *::after) { animation-play-state: paused !important; }
+/* The pictures only move while someone is using the panel, so they cost nothing during playback */
+.prompt-panel:not(:hover, :focus-within, .building) .pf-pic * { animation-play-state: paused !important; }
+
+@media (max-width: 1100px) { .pf-deck { grid-template-columns: repeat(3, minmax(0, 1fr)); } .prompt-examples { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) {
+  .prompt-panel { padding: 16px 12px; }
+  .prompt-panel h2 { font-size: 22px; }
+  .prompt-btns { width: 100%; flex-wrap: nowrap; }
+  .prompt-btns .btn { padding: 8px; font-size: 14px; min-width: 0; }
+  .pf-road i { width: 20px; }
+  .pf-field .pf-mirror, .prompt-row .pf-field textarea { font-size: 17px; padding: 14px; }
+  .pf-deck { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .pf-tile { flex-direction: row; align-items: center; padding: 10px; gap: 10px; }
+  .pf-txt { flex: 1; }
+  .pf-pic svg { width: 36px; height: 24px; }
+  .pf-val { font-size: 14px; white-space: normal; line-height: 1.3; }
+  .pf-plus { right: 6px; top: 6px; }
+  /* Examples become a row you swipe */
+  .prompt-examples { display: flex; flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -12px; padding: 4px 12px; scroll-padding: 12px; scrollbar-width: none; }
+  .prompt-examples button { flex: 0 0 82%; scroll-snap-align: start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prompt-panel, .prompt-panel *, .prompt-panel *::before, .prompt-panel *::after { animation: none !important; transition: none !important; }
+}
