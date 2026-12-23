@@ -1,4 +1,5 @@
 // Code-made synth instruments (no downloads). Each returns { node, play, releaseAll, dispose }.
+import { createOrgan } from './organ.js';
 
 const hz = (m) => window.Tone.Frequency(m, 'midi').toFrequency();
 
@@ -97,6 +98,8 @@ export function createSynth(preset) {
       const s = new T.PolySynth(T.Synth, { oscillator: { type: 'pulse', width: 0.25 }, envelope: { attack: 0.001, decay: 0.1, sustain: 0.5, release: 0.05 }, volume: -18 });
       return poly(s);
     }
+    case 'organ-drawbar': return createOrgan('drawbar');
+    case 'organ-rock': return createOrgan('rock');
     case 'fmbell': {
       const s = new T.PolySynth(T.FMSynth, {
         harmonicity: 3.01, modulationIndex: 12, volume: -10,
