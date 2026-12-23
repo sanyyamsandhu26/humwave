@@ -6,6 +6,7 @@
   <title>Humwave</title>
   <meta name="theme-color" content="#07080d" />
   <meta name="description" content="Hum an idea, get a song: a music sketchpad." />
+  <link rel="stylesheet" href="css/spotlight.css" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icon.svg" />
@@ -124,6 +125,18 @@
       <div class="sub-head">
         <h3 id="catTitle">Instruments</h3>
         <span class="muted small" id="loadNote"></span>
+      </div>
+      <!-- Spotlight: the instrument you point at, hear or picked. Filled in by js/fx.js. -->
+      <div id="spotlight" class="spotlight" role="group" aria-label="Instrument spotlight" hidden>
+        <div class="sl-portrait" aria-hidden="true"><span class="sl-ring"></span><span class="sl-halo"></span><span class="sl-art"></span></div>
+        <div class="sl-info">
+          <span class="sl-tag"></span>
+          <strong class="sl-name"></strong>
+          <span class="sl-desc"></span>
+          <span class="sl-facts"><span class="sl-role"></span><span class="sl-made"></span></span>
+        </div>
+        <button type="button" class="sl-hear"><span class="sl-hear-ic" aria-hidden="true"><i></i><i></i><i></i><i></i></span><b>Hear it</b></button>
+        <div class="sl-range"><span class="sl-keys" aria-hidden="true"></span><span class="sl-span"></span></div>
       </div>
       <div id="instruments" class="inst-list"></div>
     </section>
