@@ -15,6 +15,7 @@ import { MicRecorder, decodeFile } from './capture/recorder.js';
 import { makeTick, findDelay, trustworthy, remember } from './capture/latency.js';
 import { detectMelody } from './capture/pitch.js';
 import { detectBeats } from './capture/beats.js';
+import { keyOffer } from './capture/keyoffer.js';
 import { wandOptions, fingerprint } from './wand.js';
 import { SECTION_NAMES, songBeats, stemEvents } from './song.js';
 import { composeFromPrompt, describeSpec, PROMPT_EXAMPLES } from './compose.js';
@@ -60,7 +61,7 @@ function loadState() {
   return null;
 }
 const state = loadState() || defaultState();
-const rt = { source: null, sourceKind: null, sourceSamples: null, sourceSr: 44100, options: [], seed: 1, playingOpt: -1, rec: 'idle', openStem: null, playingStem: null, sourceId: 0, wandKey: null, wandHistory: [], wandRound: 0 };
+const rt = { source: null, sourceKind: null, sourceSamples: null, sourceSr: 44100, options: [], seed: 1, playingOpt: -1, rec: 'idle', openStem: null, playingStem: null, sourceId: 0, heardExtra: '', keyMoved: 0, keepKey: false, wandKey: null, wandHistory: [], wandRound: 0 };
 let saveTimer;
 function save() {
   clearTimeout(saveTimer);
@@ -223,6 +224,7 @@ function selectInstrument(id) {
   renderInstruments();
   renderSliders();
   renderHumTitle();
+  renderKeyOffer();
   rt.options = [];
   renderOptions();
   preload(instrumentById(id));
@@ -464,6 +466,7 @@ function analyse(samples, sr, { bars = null, aligned, fromTake = false }) {
       }
       if (!notes.length) {
         rt.source = null;
+        renderKeyOffer();
         $('detectedText').textContent = role === 'drums' ? 'I couldn\'t hear any hits. Try sharper sounds like "b", "ts" and "k", closer to the mic.' : 'I couldn\'t hear a clear melody. Try humming louder and steadier, closer to the mic.';
         $('srcRoll').hidden = true;
         setRecUi('idle');
@@ -474,6 +477,8 @@ function analyse(samples, sr, { bars = null, aligned, fromTake = false }) {
       rt.source = { notes: notes.filter((n) => n.t < b * 4), bars: b };
       rt.sourceId++;
       rt.sourceKind = kind;
+      rt.keyMoved = 0;
+      rt.keepKey = false;
       let keyMsg = '';
       if (kind === 'melody' && !state.stems.length) {
         const k = detectKey(rt.source.notes);
@@ -494,12 +499,12 @@ function analyse(samples, sr, { bars = null, aligned, fromTake = false }) {
         const c = (m) => notes.filter((n) => n.m === m).length;
         $('detectedText').textContent = `Heard ${notes.length} hits: ${c(36)} kicks, ${c(38)} snares, ${c(42) + c(46)} hats.`;
       } else {
-        // Show what was actually sung (nearest notes), not a version squeezed into a scale.
-        const names = rt.source.notes.slice(0, 12).map((n) => midiToName(Math.round(n.m))).join(' ');
-        $('detectedText').textContent = `Heard ${rt.source.notes.length} notes: ${names}${rt.source.notes.length > 12 ? ' …' : ''}${keyMsg}${tuneMsg}`;
+        rt.heardExtra = keyMsg + tuneMsg;
+        showHeardNotes();
       }
       $('srcRoll').hidden = false;
       drawRoll($('srcRoll'), rt.source, '#ff4f8b', { drum: kind === 'beats' });
+      renderKeyOffer();
       $('hearRec').hidden = false;
       $('saveRec').hidden = false;
       $('clearRec').hidden = false;
@@ -512,6 +517,53 @@ function analyse(samples, sr, { bars = null, aligned, fromTake = false }) {
       toast('Something went wrong while listening. Try again.', true);
     }
   }, 30);
+}
+
+// Show what was actually sung (nearest notes), not a version squeezed into a scale.
+function showHeardNotes() {
+  const { notes } = rt.source;
+  const names = notes.slice(0, 12).map((n) => midiToName(Math.round(n.m))).join(' ');
+  $('detectedText').textContent = `Heard ${notes.length} notes: ${names}${notes.length > 12 ? ' …' : ''}${rt.heardExtra}`;
+}
+
+// A hum in another key than the song it goes into: offer to move it. Never moved without a tap, because
+// out-of-key notes can be on purpose. (Without stems, analyse() sets the song to the hum's key instead.)
+function renderKeyOffer() {
+  let box = $('keyOffer');
+  if (!box) {
+    box = el('div', { id: 'keyOffer', class: 'detected', role: 'status', hidden: true });
+    document.querySelector('.detected').after(box);
+  }
+  const p = state.project;
+  const usable = rt.source && rt.sourceKind === 'melody' && state.stems.length && !['drums', 'sfx'].includes(inst().role);
+  const offer = usable && !rt.keyMoved && !rt.keepKey ? keyOffer(rt.source.notes, p) : 0;
+  const moved = usable ? rt.keyMoved : 0;
+  box.hidden = !offer && !moved;
+  if (box.hidden) { box.replaceChildren(); return; }
+  const shift = offer || moved;
+  const by = `${Math.abs(shift)} semitone${Math.abs(shift) === 1 ? '' : 's'} ${shift > 0 ? 'up' : 'down'}`;
+  if (offer) {
+    box.replaceChildren(
+      el('span', { text: `You hummed in ${NOTE_NAMES[mod(p.key - offer, 12)]}, but the song is in ${NOTE_NAMES[p.key]} ${SCALE_LABELS[p.scale].toLowerCase()}.` }),
+      el('button', { class: 'btn small', title: `Moves every note ${by}, so your hum fits the song`, onclick: () => moveHum(offer) }, 'Move it to the song\'s key'),
+      el('button', { class: 'btn small', onclick: () => { rt.keepKey = true; renderKeyOffer(); } }, 'Keep as sung'),
+    );
+  } else {
+    box.replaceChildren(
+      el('span', { class: 'muted', text: `Moved your hum ${by} to fit the song.` }),
+      el('button', { class: 'btn small', onclick: () => { rt.keepKey = true; moveHum(-rt.keyMoved); } }, 'Put it back'),
+    );
+  }
+}
+
+function moveHum(shift) {
+  rt.source.notes.forEach((n) => { n.m += shift; });
+  rt.keyMoved += shift;
+  rt.sourceId++; // other notes, so the wand starts fresh
+  showHeardNotes();
+  drawRoll($('srcRoll'), rt.source, '#ff4f8b');
+  renderKeyOffer();
+  runWand();
 }
 
 async function hearRecording() {
@@ -530,6 +582,7 @@ async function hearRecording() {
 
 function clearRecording() {
   rt.source = null; rt.sourceKind = null; rt.sourceSamples = null;
+  renderKeyOffer();
   $('detectedText').textContent = 'Nothing recorded yet. You can also skip this and let the wand write something.';
   $('srcRoll').hidden = true; $('hearRec').hidden = true; $('saveRec').hidden = true; $('clearRec').hidden = true;
   drawWave($('recWave'), null);
@@ -649,6 +702,7 @@ function renderTimelineHead() {
 }
 
 function renderStems() {
+  renderKeyOffer(); // the song's key, or whether there is a song at all, may have changed
   renderTimelineHead();
   const box = $('stems');
   if (!state.stems.length) {
