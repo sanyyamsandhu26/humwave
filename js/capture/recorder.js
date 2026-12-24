@@ -108,6 +108,12 @@ export class MicRecorder {
     return out;
   }
 
+  // Stops and throws away what was heard.
+  discard() {
+    this.recording = false;
+    this.chunks = [];
+  }
+
   close() {
     if (!this.stream) return;
     this.stream.getTracks().forEach((t) => t.stop());
