@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Humwave live instrument bench</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; background: #0b0f17; color: #dde; margin: 24px; max-width: 980px; }
+  button, select { font: inherit; padding: 6px 14px; margin: 0 8px 8px 0; border-radius: 6px; border: 1px solid #3a4a66; background: #16213a; color: #dde; }
+  button { cursor: pointer; }
+  pre { background: #111827; padding: 12px; border-radius: 6px; white-space: pre-wrap; }
+  #note { font-size: 40px; font-weight: 700; min-height: 1.3em; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>
+</head>
+<body>
+<h1>Live instrument bench</h1>
+<p><b>Try with mic</b>: sing, hum or whistle and the instrument plays along. Use wired headphones, or it will hear itself.
+<b>Run all</b> needs no microphone: it sings synthetic notes into the live engine and records what the instrument plays.</p>
+<p>
+<select id="dir"><option value="wind-flute">Flute</option><option value="strings-viola">Violas</option><option value="strings-violin">Violin</option><option value="brass-trumpet">Trumpet</option><option value="strings-cello">Cellos</option><option value="piano-grand">Grand piano</option><option value="guitar-acoustic">Acoustic guitar</option><option value="bass-finger">Finger bass</option></select>
+<select id="root"></select><select id="scale"></select>
+<select id="attack"><option value="instant">Instant attack</option><option value="sure">Sure attack</option></select>
+<button id="mic">Try with mic</button><button id="stop">Stop</button><button id="all">Run all</button>
+</p>
+<div id="note"></div>
+<pre id="out">Ready.</pre>
+<script type="module">
+import '../audio/context.js';
+import { LiveEngine } from './engine.js';
+import { LiveInstrument } from './instrument.js';
+import { SCALES, SCALE_LABELS, NOTE_NAMES, midiToName, midiToFreq, freqToMidi } from '../theory.js';
+import { pitchTrack } from '../capture/pitch.js';
+
+const $ = (id) => document.getElementById(id);
+const out = $('out');
+const log = (s) => { out.textContent += '\n' + s; };
+const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : NaN; };
+const f1 = (x) => (x == null || Number.isNaN(x) ? '-' : x.toFixed(1));
+const db = (x) => 20 * Math.log10(Math.max(1e-9, x));
+
+NOTE_NAMES.forEach((n, i) => $('root').add(new Option(n, i)));
+$('scale').add(new Option('Every semitone', ''));
+Object.keys(SCALES).forEach((s) => $('scale').add(new Option(SCALE_LABELS[s], s)));
+$('scale').value = 'major';
+
+// ---------- A synthetic singer ----------
+// notes: [{ at, len, midi, amp, vibCents, to, toAt, ampTo }]; `to` slides to another pitch in 60 ms at `toAt`.
+function sing(sr, notes, dur) {
+  const x = new Float32Array(Math.round(sr * dur));
+  let r = 11; const rnd = () => ((r = (r * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < x.length; i++) x[i] = (rnd() * 2 - 1) * 0.0015;
+  for (const n of notes) {
+    const s0 = Math.round(n.at * sr), N = Math.round(n.len * sr); let ph = 0;
+    for (let i = 0; i < N && s0 + i < x.length; i++) {
+      const t = i / sr;
+      let m = n.midi + (n.vibCents || 0) / 100 * Math.sin(2 * Math.PI * 5.5 * t);
+      if (n.to != null && t > n.toAt) m += (n.to - n.midi) * Math.min(1, (t - n.toAt) / 0.06);
+      ph += 2 * Math.PI * midiToFreq(m) / sr;
+      const a = (n.amp || 0.3) * (n.ampTo ? Math.pow(n.ampTo / n.amp, t / n.len) : 1);
+      x[s0 + i] += a * Math.min(1, t / 0.012) * Math.min(1, (n.len - t) / 0.03) *
+        (Math.sin(ph) + 0.5 * Math.sin(2 * ph) + 0.3 * Math.sin(3 * ph) + 0.15 * Math.sin(4 * ph)) / 1.95;
+    }
+  }
+  return x;
+}
+
+// Records the instrument's output with context frame numbers, so delays inside the browser are exact.
+const TAP = `registerProcessor('bench-tap', class extends AudioWorkletProcessor {
+  process(i) { const c = i[0][0]; if (c) this.port.postMessage({ f: currentFrame, x: c.slice() }); return true; } });`;
+
+async function perform(dir, notes, dur, opts = {}) {
+  const eng = new LiveEngine(); const ctx = await eng.open(); const sr = ctx.sampleRate;
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([TAP], { type: 'text/javascript' })));
+  const tap = new AudioWorkletNode(ctx, 'bench-tap', { channelCount: 1, channelCountMode: 'explicit' });
+  const mute = ctx.createGain(); mute.gain.value = 0; tap.connect(mute).connect(ctx.destination);
+  const inst = await LiveInstrument.load(ctx, dir, { root: 0, scale: 'major', ...opts, output: tap });
+  await inst.data.complete;
+  const costs = [], starts = [];
+  for (const k of ['noteOn', 'noteFix', 'noteOff', 'pitch', 'level']) {
+    const fn = inst[k].bind(inst); inst[k] = (e) => { const t = performance.now(); fn(e); costs.push(performance.now() - t); };
+  }
+  const st = inst.start.bind(inst);
+  inst.start = (m, a, b) => { starts.push({ t: ctx.currentTime, m }); return st(m, a, b); };
+  inst.attach(eng);
+  const x = sing(sr, notes, dur), buf = ctx.createBuffer(1, x.length, sr); buf.copyToChannel(x, 0);
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  const y = new Float32Array(x.length + sr);
+  const t0 = Math.ceil((ctx.currentTime + 0.2) * sr / 128) * 128;
+  tap.port.onmessage = ({ data }) => { const p = data.f - t0; if (p >= 0 && p + data.x.length <= y.length) y.set(data.x, p); };
+  await eng.start(src); src.start(t0 / sr);
+  await new Promise((r) => setTimeout(r, (dur + 0.6) * 1000));
+  const lat = eng.latencyMs(); inst.dispose(); await eng.close();
+  return { sr, y, costs, lat, starts: starts.map((s) => ({ t: s.t - t0 / sr, m: s.m })), thread: eng.threadMs };
+}
+
+const rms = (y, a, b) => { let s = 0; for (let i = a; i < b; i++) s += y[i] * y[i]; return Math.sqrt(s / Math.max(1, b - a)); };
+function heardMidi(r, from, to) {
+  const f = pitchTrack(r.y.slice(Math.round(from * r.sr), Math.round(to * r.sr)), r.sr);
+  const list = (Array.isArray(f) ? f : f.frames).filter((q) => (q.f0 || q.hz || q.midi) && (q.conf == null || q.conf > 0.7));
+  return list.map((q) => q.midi != null ? q.midi : freqToMidi(q.f0 || q.hz));
+}
+const med = (a) => pct(a, 0.5);
+
+const TUNE = [60, 62, 64, 67, 65, 64, 69, 67, 72, 71, 67, 64, 62, 67, 60, 60];
+const FLAT = [0.2, -0.3, 0.1, -0.25, 0.3, 0, -0.2, 0.25, -0.3, 0.2, 0, -0.1, 0.3, -0.2, 0.1, 0];
+
+async function melody(dir, attack, shift = 0) {
+  const notes = TUNE.map((m, i) => ({ at: 0.4 + i * 0.6, len: 0.35, midi: m + shift + FLAT[i] }));
+  const r = await perform(dir, notes, 0.4 + TUNE.length * 0.6, { attack });
+  const heard = [], first = [], right = []; let good = 0, wrongStart = 0; const errs = [], bad = [];
+  notes.forEach((n, i) => {
+    const want = TUNE[i] + shift, a = Math.round(n.at * r.sr), w = Math.round(0.002 * r.sr);
+    const mine = r.starts.filter((s) => s.t >= n.at - 0.002 && s.t < n.at + 0.3);
+    if (mine.length) { first.push((mine[0].t - n.at) * 1000); if (mine[0].m !== want) wrongStart++; }
+    const ok = mine.find((s) => s.m === want); if (ok) right.push((ok.t - n.at) * 1000);
+    // Heard: the first 2 ms window within 20 dB of the note's own peak and 6 dB over the tail before it.
+    let peak = 0, before = 0;
+    for (let k = a; k < a + 0.3 * r.sr; k += w) peak = Math.max(peak, rms(r.y, k, k + w));
+    for (let k = a - 10 * w; k < a; k += w) before = Math.max(before, rms(r.y, k, k + w));
+    for (let k = a; k < a + 0.3 * r.sr; k += w) if (rms(r.y, k, k + w) > Math.max(peak * 0.1, before * 2)) { heard.push((k + w - a) * 1000 / r.sr); break; }
+    const p = med(heardMidi(r, n.at + 0.12, n.at + 0.34));
+    if (Math.abs(p - want) < 0.5) { good++; errs.push(Math.abs(p - want) * 100); } else bad.push(`#${i + 1} wanted ${midiToName(want)}, heard ${p ? p.toFixed(1) : 'nothing'}, started ${mine.map((s) => midiToName(s.m) + '@' + f1((s.t - n.at) * 1000)).join(' ')}`);
+  });
+  let pk = 0; for (const v of r.y) { if (!Number.isFinite(v)) pk = NaN; else pk = Math.max(pk, Math.abs(v)); }
+  log(`${dir}, ${attack}: right note ${good}/${notes.length} (median ${f1(med(errs))} cents off); sound starts ${f1(med(first))} ms after the attack (p90 ${f1(pct(first, 0.9))}), right pitch from ${f1(med(right))} ms (p90 ${f1(pct(right, 0.9))})`);
+  log(`   heard at the output of the live context: median ${f1(med(heard))} ms, p90 ${f1(pct(heard, 0.9))} ms (${heard.length}/${notes.length}); wrong first pitch ${wrongStart}; peak ${f1(db(pk))} dBFS; handler mean ${(r.costs.reduce((p, c) => p + c, 0) / r.costs.length).toFixed(3)} ms, max ${f1(Math.max(...r.costs))} ms; meter says ${f1(r.lat.totalMs)} ms without the mic`);
+  if (bad.length) log('   ' + bad.join('; '));
+  return { r, notes, first, right, heard, good };
+}
+
+async function expression(dir) {
+  // Vibrato of ±40 cents, a singer who is 35 cents flat, a scoop, a 2-semitone slur, soft against loud, a crescendo.
+  const notes = [
+    { at: 0.4, len: 1.6, midi: 69, vibCents: 40 }, { at: 2.4, len: 1, midi: 71.65 },
+    { at: 3.8, len: 1, midi: 70.4, to: 72, toAt: 0.1 }, { at: 5.2, len: 1.2, midi: 72, to: 74, toAt: 0.6 },
+    { at: 6.8, len: 0.7, midi: 72, amp: 0.4 }, { at: 7.8, len: 0.7, midi: 72, amp: 0.04 },
+    { at: 8.9, len: 1.6, midi: 72, amp: 0.03, ampTo: 0.4 },
+  ];
+  const r = await perform(dir, notes, 11);
+  const v = heardMidi(r, 1.0, 1.9), dv = (pct(v, 0.95) - pct(v, 0.05)) * 50;
+  const L = (a, b) => db(rms(r.y, Math.round(a * r.sr), Math.round(b * r.sr)));
+  log(`${dir}, expression: vibrato sung ±40 cents, played ±${f1(dv)} around ${f1((med(v) - 69) * 100)} cents; 35 cents flat -> ${f1((med(heardMidi(r, 2.8, 3.3)) - 72) * 100)} cents`);
+  log(`   scoop A#->C ends on ${midiToName(med(heardMidi(r, 4.3, 4.75)))}; slur C5->D5 plays ${midiToName(med(heardMidi(r, 5.4, 5.75)))}->${midiToName(med(heardMidi(r, 6.0, 6.35)))}, restarts during it: ${r.starts.filter((s) => s.t > 5.75 && s.t < 6.4).length}`);
+  log(`   20 dB softer singing plays ${f1(L(7.0, 7.4) - L(8.0, 8.4))} dB softer; a 22 dB crescendo plays ${f1(L(10.2, 10.4) - L(9.1, 9.3))} dB louder`);
+  return r;
+}
+
+async function longNote(dir) {
+  const r = await perform(dir, [{ at: 0.4, len: 9, midi: 69 }], 9.6);
+  const lv = []; for (let t = 0.8; t < 9.2; t += 0.1) lv.push(db(rms(r.y, Math.round(t * r.sr), Math.round((t + 0.1) * r.sr))));
+  log(`${dir}, one 9 s note: level ${f1(Math.min(...lv))} to ${f1(Math.max(...lv))} dBFS over 0.8-9.2 s, median ${f1(med(lv))}; recordings used ${r.starts.length}`);
+  return { r, lv };
+}
+
+window.instBench = { perform, melody, expression, longNote, heardMidi, rms };
+$('all').onclick = async () => {
+  out.textContent = 'Running, about a minute…'; window.benchDone = false;
+  try {
+    // Side by side, each in its own context: the two attack modes of one instrument, then everything untimed.
+    for (const [d, s] of [['strings-viola', 0], ['wind-flute', 0], ['strings-cello', -12], ['piano-grand', 0], ['guitar-acoustic', -12]]) await Promise.all(['instant', 'sure'].map((a) => melody(d, a, s)));
+    await Promise.all([expression('strings-viola'), expression('wind-flute'), longNote('strings-viola'), longNote('wind-flute')]);
+    log('Done.');
+  } catch (e) { log('FAILED: ' + e.stack); }
+  window.benchDone = true;
+};
+
+// ---------- By hand ----------
+let live = null, inst = null;
+const stop = async () => { if (inst) inst.dispose(); if (live) await live.close(); live = inst = null; $('note').textContent = ''; };
+$('stop').onclick = stop;
+$('mic').onclick = async () => {
+  await stop();
+  live = new LiveEngine(); await live.open();
+  out.textContent = 'Loading the instrument…';
+  inst = await LiveInstrument.load(live.ctx, $('dir').value, { root: +$('root').value, scale: $('scale').value || null, attack: $('attack').value });
+  inst.attach(live);
+  live.on('level', () => { const n = inst && inst.note; $('note').textContent = n && n.target != null ? midiToName(n.target) : ''; });
+  live.on('latency', (l) => { out.textContent = `Attack latency estimate: ${f1(l.totalMs)} ms${l.inputKnown ? '' : ' + microphone (not reported by this browser)'}`; });
+  await live.start();
+  out.textContent = 'Listening… sing, hum or whistle.';
+};
+for (const id of ['root', 'scale', 'attack']) $(id).onchange = () => { if (inst) { inst.root = +$('root').value; inst.scale = $('scale').value || null; inst.attack = $('attack').value; } };
+</script>
+</body>
+</html>
