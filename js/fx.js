@@ -46,6 +46,455 @@ function magnet(e) {
   magnetEl = t;
 }
 
+// ---------- Voice deck: your voice drawn live, then the notes Humwave heard in it ----------
+// Reads what main.js already keeps (rt.rec, the take, its notes, the level meter's width) and shows it on one
+// canvas in step 3. The recording logic stays untouched: the length blocks drive the old <select>, and a
+// dropped file goes through the old file input. The canvas only redraws while something moves.
+(function voiceDeck() {
+  const $ = (id) => document.getElementById(id);
+  const panel = $('panel3'), scope = $('vdScope'), canvas = $('vdCanvas');
+  if (!scope || !canvas) return;
+  const msg = $('vdMsg'), head = $('vdHead'), tip = $('vdTip'), read = $('vdRead'), verdict = $('vdVerdict');
+  const rec = $('recBtn'), label = $('recLabel'), meter = $('meterFill'), hear = $('hearRec');
+  const lamps = [...scope.querySelectorAll('.vd-lamps i')];
+  const bars = [...panel.querySelectorAll('.vd-bar')];
+  const c = canvas.getContext('2d');
+  const app = () => window.humwave;
+  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const HITS = { 36: 'Kick', 38: 'Snare', 42: 'Hat', 46: 'Open hat' };
+  const HIT_COL = { 36: '#ff4f8b', 38: '#ffb35c', 42: '#4cf0a0', 46: '#b98cff' };
+  const PAD = 14, BINS = 240;
+  let W = 600, H = 196;
+  let phase = 'empty';
+  let take = null, takeFrom = null; // what the scope shows, and the samples it was made from
+  let gone = null;                  // a cleared take, while its notes fall away
+  let revealAt = -1e9, clearAt = -1e9, hearAt = -1, sel = -1;
+  let trail = [], pushed = 0, level = 0, peak = 0, total = 8, mark = { beat: 0, at: 0 }, spb = 0.6;
+  let slice = null;                 // the piece of the take now sounding
+
+  const text = (node, s) => { if (node.textContent !== s) node.textContent = s; };
+  const noteName = (m) => `${NAMES[((Math.round(m) % 12) + 12) % 12]}${Math.floor(Math.round(m) / 12) - 1}`;
+  const nameOf = (n) => (take.drums ? HITS[n.m] || 'Hit' : noteName(n.m));
+
+  // ---- The take: peaks for the waveform, and where its notes sit in seconds ----
+  function readTake() {
+    const { rt, state } = app();
+    const s = rt.sourceSamples;
+    if (!s || !s.length) return null;
+    const dur = s.length / rt.sourceSr;
+    const peaks = new Float32Array(BINS);
+    const step = s.length / BINS;
+    let top = 0.0001;
+    for (let i = 0; i < BINS; i++) {
+      let m = 0;
+      const end = Math.min(s.length, (i + 1) * step);
+      for (let j = Math.floor(i * step); j < end; j += 6) m = Math.max(m, Math.abs(s[j]));
+      peaks[i] = m;
+      top = Math.max(top, m);
+    }
+    for (let i = 0; i < BINS; i++) peaks[i] /= top;
+    const beat = 60 / state.project.bpm;
+    const notes = rt.source ? rt.source.notes : [];
+    // Free takes start on their first note, so find how far into the recording beat 1 is.
+    const raw = rt.debug && (rt.debug.notes || rt.debug.hits);
+    const first = raw && raw[0] ? (raw[0].start ?? raw[0].t) : 0;
+    const offset = notes.length ? first - notes[0].t * beat : 0;
+    const last = notes.reduce((m, n) => Math.max(m, offset + (n.t + n.d) * beat), 0);
+    return { dur, peaks, beat, notes, offset, span: Math.max(dur, last), drums: rt.sourceKind === 'beats' };
+  }
+
+  // ---- State: one place decides what the scope says ----
+  function coach() {
+    const role = document.querySelector('#humTitle').textContent;
+    if (/Beatbox/.test(role)) return ['Beatbox your groove', '\u201cb\u201d is a kick, \u201ck\u201d a snare, \u201cts\u201d a hat. Keep them short and sharp.'];
+    if (/effect/.test(role)) return ['No humming needed here', 'Press the Magic wand for effect ideas, or record a sound if you like.'];
+    if (/bass/.test(role)) return ['Hum your bassline', 'Sing \u201cda\u201d or \u201cdoo\u201d on every note, so each one starts clearly.'];
+    return ['Press Record and hum', 'Sing \u201cda\u201d or \u201cdoo\u201d on every note. One voice, in a quiet room.'];
+  }
+  function sync() {
+    const hw = app();
+    if (!hw) return;
+    const { rt, state } = hw;
+    // Length blocks and switches follow the app's own values.
+    const beat = 60 / (state.project.bpm || 100);
+    panel.style.setProperty('--beat', `${beat.toFixed(3)}s`);
+    bars.forEach((b) => {
+      const n = +b.dataset.bars;
+      b.setAttribute('aria-pressed', String(n === Number(state.recBars)));
+      text(b.querySelector('small'), `${(n * 4 * beat).toFixed(1)} s`);
+    });
+    panel.querySelector('.vd-len').classList.toggle('free', !state.metronome);
+    $('metronome').closest('.vd-tile').classList.toggle('on', state.metronome);
+    $('playAlong').closest('.vd-tile').classList.toggle('on', state.playAlong);
+    text($('vdClickNote'), state.metronome ? '4 beats, then sing' : 'off: stop when you like');
+    text($('vdAlongNote'), !state.stems.length ? 'once you have some' : state.playAlong ? 'wear headphones' : 'off');
+
+    // A new, changed or cleared take.
+    if (rt.sourceSamples !== takeFrom) {
+      const old = take;
+      takeFrom = rt.sourceSamples;
+      take = readTake();
+      sel = -1; hearAt = -1; stopSlice();
+      if (take) revealAt = performance.now();
+      else if (old) { gone = { ...old, notes: old.notes.map((n) => ({ ...n })) }; clearAt = performance.now(); }
+    } else if (take && take.notes !== (rt.source ? rt.source.notes : take.notes)) take = readTake();
+
+    const was = phase;
+    phase = rt.rec === 'countin' ? 'count' : rt.rec === 'recording' ? 'rec' : rt.rec === 'analyzing' ? 'think'
+      : take ? (take.notes.length ? 'notes' : 'miss') : 'empty';
+    if (phase !== was) {
+      if (phase === 'count' || (phase === 'rec' && was !== 'count')) { total = Number(state.recBars) * 4; spb = beat; hearAt = -1; stopSlice(); }
+      if (phase === 'rec') { trail = []; pushed = 0; peak = 0; level = 0; mark = { beat: 0, at: performance.now() }; }
+      scope.dataset.phase = phase;
+      panel.classList.toggle('vd-live', phase === 'count' || phase === 'rec');
+    }
+    // How to stop is written on the button itself once main.js supports it; repeat it here where people look.
+    const how = rec.title || rec.dataset.tip || '';
+    const [h, t] = phase === 'count' ? ['Get ready', /cancel/i.test(how) ? 'Sing right after the last lamp. Press the orb to cancel.' : 'Sing right after the last lamp']
+      : phase === 'rec' ? ['', !state.metronome ? 'Press Stop when you finish' : /Esc/.test(how) ? 'Esc throws this take away' : '']
+        : phase === 'think' ? ['Finding your notes\u2026', '']
+          : phase === 'miss' ? ['No clear notes in that one', 'Your recording is still here. Try again a little closer to the mic.']
+            : coach();
+    text(head, h); text(tip, t);
+    msg.hidden = !h && !t;
+    // With notes, the scope is a slider that steps from note to note.
+    if (phase === 'notes') {
+      scope.tabIndex = 0;
+      scope.setAttribute('role', 'slider');
+      scope.setAttribute('aria-label', 'Notes in your recording. Arrow keys move, Enter plays one.');
+      scope.setAttribute('aria-valuemin', '1');
+      scope.setAttribute('aria-valuemax', String(take.notes.length));
+    } else {
+      scope.removeAttribute('tabindex');
+      ['role', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext'].forEach((a) => scope.removeAttribute(a));
+      scope.classList.remove('pick');
+    }
+    describe();
+    wake();
+  }
+  function describe() {
+    if (phase !== 'notes') return;
+    const n = take.notes[sel];
+    if (!n) { read.textContent = `Tap a ${take.drums ? 'hit' : 'note'} to hear that moment`; scope.setAttribute('aria-valuenow', '1'); scope.setAttribute('aria-valuetext', `${take.notes.length} notes`); return; }
+    const beat = Math.floor(n.t + 0.01);
+    const b = document.createElement('b');
+    b.textContent = nameOf(n);
+    const where = `bar ${Math.floor(beat / 4) + 1}, beat ${(beat % 4) + 1}${take.drums ? '' : ` \u00b7 ${(n.d * take.beat).toFixed(2)} s long`}`;
+    read.replaceChildren(b, where);
+    scope.setAttribute('aria-valuenow', String(sel + 1));
+    scope.setAttribute('aria-valuetext', `${nameOf(n)}, ${where}`);
+  }
+
+  // ---- Drawing ----
+  const X = (sec, tk) => PAD + (sec / tk.span) * (W - PAD * 2);
+  // Rows: pitch for a melody, one lane per sound for a beat.
+  function rows(tk) {
+    const top = 40, bot = H - 16;
+    if (tk.drums) {
+      const lanes = [46, 42, 38, 36].filter((m) => tk.notes.some((n) => n.m === m));
+      const gap = (bot - top) / Math.max(1, lanes.length);
+      return { lanes, h: Math.min(24, gap - 6), y: (m) => top + gap * (Math.max(0, lanes.indexOf(m)) + 0.5) };
+    }
+    const ms = tk.notes.map((n) => n.m);
+    const lo = Math.min(...ms), hi = Math.max(...ms);
+    const range = Math.max(5, hi - lo), mid = (lo + hi) / 2;
+    return { h: Math.max(13, Math.min(20, (bot - top) / (range + 1))), y: (m) => (top + bot) / 2 - ((m - mid) / range) * (bot - top - 20) };
+  }
+  // Labels are drawn once on a canvas outside the page and then copied. Setting a font or writing text on a
+  // canvas that is in the page makes the browser restyle the whole page first (about 38 ms a frame here).
+  const labels = new Map();
+  function stamp(s, col, x, y, right) {
+    const dpr = window.devicePixelRatio || 1, key = `${s}|${col}|${dpr}`;
+    let l = labels.get(key);
+    if (!l) {
+      l = document.createElement('canvas');
+      const g = l.getContext('2d'), font = '700 12px "Segoe UI", system-ui, sans-serif';
+      g.font = font;
+      const w = Math.ceil(g.measureText(s).width) + 2;
+      l.width = w * dpr; l.height = 16 * dpr;
+      g.scale(dpr, dpr);
+      g.font = font; g.fillStyle = col; g.textBaseline = 'middle';
+      g.fillText(s, 1, 8.5);
+      labels.set(key, l);
+    }
+    const w = l.width / dpr;
+    c.drawImage(l, right ? x - w : x, y - 8, w, 16);
+  }
+  // Where a note is on the canvas; drawing and pointing both use this.
+  function box(n, tk, r) {
+    const x = X(tk.offset + n.t * tk.beat, tk);
+    const w = tk.drums ? r.h : Math.max(6, X(tk.offset + (n.t + n.d) * tk.beat, tk) - x - 2);
+    return { x: tk.drums ? x - r.h / 2 : x, y: r.y(n.m) - r.h / 2, w, h: r.h }; // a hit is centred on its moment
+  }
+  function grid(from, step, count, span, col) {
+    for (let k = 0; k <= count; k++) {
+      const x = PAD + ((from + k * step) / span) * (W - PAD * 2);
+      if (x < PAD - 1 || x > W - PAD + 1) continue;
+      c.fillStyle = col;
+      c.globalAlpha = k % 4 === 0 ? 0.2 : 0.07;
+      c.fillRect(Math.round(x), 34, 1, H - 44);
+    }
+    c.globalAlpha = 1;
+  }
+  const colOf = (n, tk, r) => {
+    if (tk.drums) return HIT_COL[n.m] || '#b98cff';
+    const k = Math.max(0, Math.min(1, (r.y(n.m) - 45) / (H - 75))); // high notes violet, low notes pink
+    return `rgb(${Math.round(196 + 59 * k)}, ${Math.round(140 - 50 * k)}, ${Math.round(255 - 110 * k)})`;
+  };
+  function drawNotes(tk, now, scan, fall) {
+    const r = rows(tk);
+    const at = hearAt < 0 ? -1 : (now - hearAt) / 1000;
+    tk.notes.forEach((n, i) => {
+      const b = box(n, tk, r);
+      let y = b.y, a = 0.6 + 0.4 * (n.v || 0.7), pop = 1;
+      if (b.x > scan) return;
+      if (scan < W) pop = Math.min(1, 0.4 + (scan - b.x) / 60);
+      if (fall) { y += fall * fall * (90 + (i % 5) * 30); a *= 1 - fall; }
+      const start = tk.offset + n.t * tk.beat;
+      const sounding = at >= start && at < start + Math.max(0.12, n.d * tk.beat);
+      const col = colOf(n, tk, r);
+      const bh = b.h * pop, by = y + (b.h - bh) / 2;
+      if (i === sel || sounding) { c.globalAlpha = 0.35; c.fillStyle = col; c.beginPath(); c.roundRect(b.x - 4, by - 4, b.w + 8, bh + 8, 9); c.fill(); }
+      c.globalAlpha = a;
+      c.fillStyle = sounding ? '#fff' : col;
+      c.beginPath();
+      if (tk.drums) c.arc(b.x + b.w / 2, y + b.h / 2, (bh / 2) * (0.55 + 0.45 * (n.v || 0.7)), 0, 7);
+      else c.roundRect(b.x, by, b.w, bh, Math.min(7, b.w / 2));
+      c.fill();
+      if (!tk.drums && b.w > 30 && bh > 11 && !fall) {
+        c.globalAlpha = 1;
+        stamp(noteName(n.m), '#12060f', b.x + 5, y + b.h / 2);
+      }
+    });
+    if (tk.drums && !fall) {
+      c.globalAlpha = 1;
+      r.lanes.forEach((m) => stamp(HITS[m], HIT_COL[m], W - 8, r.y(m) - r.h / 2 - 1, true));
+    }
+    c.globalAlpha = 1;
+  }
+  function drawWave(tk, col, alpha, upTo = W) {
+    const bw = (X(tk.dur, tk) - PAD) / BINS, mid = H / 2 + 12;
+    c.fillStyle = col;
+    c.globalAlpha = alpha;
+    const n = Math.min(BINS, Math.ceil((upTo - PAD) / bw));
+    if (n < 2) { c.globalAlpha = 1; return; }
+    const h = (i) => Math.max(0.6, tk.peaks[i] * (H / 2 - 28));
+    c.beginPath();
+    for (let i = 0; i < n; i++) c.lineTo(PAD + (i + 0.5) * bw, mid - h(i));
+    for (let i = n - 1; i >= 0; i--) c.lineTo(PAD + (i + 0.5) * bw, mid + h(i));
+    c.fill();
+    c.globalAlpha = 1;
+  }
+  // The empty scope hints at what goes in it: a faint, still melody of dots.
+  function drawGhost() {
+    grid(0, 1, 16, 16, '#aeb6e0');
+    c.fillStyle = '#ff4f8b';
+    for (let i = 0; i < 56; i++) {
+      const x = PAD + (i / 55) * (W - PAD * 2);
+      const y = H / 2 + Math.sin(i * 0.33) * 46 + Math.sin(i * 0.9) * 16;
+      c.globalAlpha = 0.04 + 0.45 * Math.abs(i / 27.5 - 1) ** 1.6; // fades out behind the words
+      c.beginPath(); c.arc(x, y, 2.6, 0, 7); c.fill();
+    }
+    c.globalAlpha = 1;
+  }
+  function drawLive(now) {
+    const timed = app().state.metronome;
+    const done = timed ? Math.min(total, mark.beat + Math.min(1, (now - mark.at) / 1000 / spb)) : 0;
+    const w = parseFloat(meter.style.width) / 100 || 0;
+    level += (w - level) * (w > level ? 0.75 : 0.5);
+    peak = Math.max(level, peak * 0.965);
+    let frac;
+    if (timed) {
+      grid(0, 1, total, total, '#5ef2ff');
+      frac = done / total;
+      const bin = Math.min(BINS - 1, Math.floor(frac * BINS));
+      for (let i = trail.length; i <= bin; i++) trail[i] = level; // fill the bins a slow frame skipped
+      trail[bin] = Math.max(trail[bin], level);
+    } else {
+      // No set length: about 8 seconds fit, then the trail scrolls. Counted in time, not in frames.
+      for (const k = Math.floor((now - mark.at) / 33); pushed <= k; pushed++) { trail.push(level); if (trail.length > BINS) trail.shift(); }
+      frac = trail.length / BINS;
+    }
+    const bw = (W - PAD * 2) / BINS, mid = H / 2 + 4;
+    c.fillStyle = '#5ef2ff';
+    const h = (v) => Math.max(0.8, v ** 0.65 * (H / 2 - 36));
+    c.globalAlpha = 0.6;
+    c.beginPath();
+    for (let i = 0; i < trail.length; i++) c.lineTo(PAD + i * bw, mid - h(trail[i]));
+    c.lineTo(PAD + frac * (W - PAD * 2), mid);
+    for (let i = trail.length - 1; i >= 0; i--) c.lineTo(PAD + i * bw, mid + h(trail[i]));
+    c.fill();
+    // The head: a bright line and a bead that swells with your voice.
+    const x = PAD + frac * (W - PAD * 2);
+    c.globalAlpha = 0.8;
+    c.fillRect(x, 34, 1.5, H - 60);
+    c.globalAlpha = 0.25;
+    c.beginPath(); c.arc(x, mid, 7 + level * 22, 0, 7); c.fill();
+    c.globalAlpha = 1;
+    c.fillStyle = '#fff';
+    c.beginPath(); c.arc(x, mid, 3.5 + level * 6, 0, 7); c.fill();
+    // Say whether the mic hears you well (the meter is full at a level of 0.25).
+    const v = peak < 0.05 ? ['none', 'Waiting for your voice'] : peak < 0.13 ? ['quiet', 'A bit quiet, move closer'] : peak < 0.97 ? ['good', 'Hearing you well'] : ['loud', 'Very loud, back off a little'];
+    if (verdict.dataset.v !== v[0]) { verdict.dataset.v = v[0]; verdict.textContent = v[1]; }
+    const lit = bars.find((b) => b.getAttribute('aria-pressed') === 'true');
+    if (lit && timed) lit.querySelectorAll('.vd-tape i').forEach((s, i) => s.classList.toggle('lit', i < Math.ceil(done / 4)));
+  }
+  // Draws one frame. Returns true while something still moves.
+  function draw(now) {
+    const dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, W, H);
+    if (phase === 'rec') { drawLive(now); return true; }
+    if (phase === 'count') { grid(0, 1, total, total, '#ffb35c'); return false; }
+    if (phase === 'think') return false;
+    if (phase === 'empty') {
+      const f = reduce.matches ? 1 : (now - clearAt) / 420;
+      if (gone && f < 1) { drawNotes(gone, now, W, Math.max(0.001, f)); return true; }
+      gone = null;
+      drawGhost();
+      return false;
+    }
+    if (phase === 'miss') { drawWave(take, '#8b90a8', 0.22); return false; }
+    // The reveal: a line of light crosses the take, and your voice turns into notes behind it.
+    const f = reduce.matches ? 1 : Math.min(1, (now - revealAt) / 1100);
+    const scan = f < 1 ? PAD + (1 - (1 - f) ** 2) * (W - PAD * 2) : W;
+    grid(take.offset, take.beat, Math.ceil((take.span - take.offset) / take.beat), take.span, '#ff9dbf');
+    if (f < 1) drawWave(take, '#5ef2ff', 0.55);
+    if (f < 1) { c.fillStyle = '#080a13'; c.fillRect(0, 34, scan, H - 34); grid(take.offset, take.beat, Math.ceil((take.span - take.offset) / take.beat), take.span, '#ff9dbf'); }
+    drawWave(take, '#ff4f8b', 0.17, scan);
+    drawNotes(take, now, scan, 0);
+    if (f < 1) { c.fillStyle = '#fff'; c.fillRect(scan, 34, 2, H - 44); }
+    if (hearAt >= 0) {
+      const s = (now - hearAt) / 1000;
+      if (s >= take.dur) { hearAt = -1; hear.classList.remove('on'); hear.style.removeProperty('--done'); wake(); } else {
+        c.fillStyle = '#fff';
+        c.fillRect(X(s, take), 34, 1.5, H - 44);
+        hear.style.setProperty('--done', (s / take.dur).toFixed(3));
+        return true;
+      }
+    }
+    return f < 1;
+  }
+
+  // ---- One loop, asleep unless something moves: 30 fps, or 5 with reduced motion ----
+  let running = false, drawn = 0;
+  function loop(now) {
+    if (now - drawn >= (reduce.matches ? 190 : 30)) {
+      drawn = now;
+      if (!draw(now)) { running = false; return; }
+    }
+    requestAnimationFrame(loop);
+  }
+  function wake() { if (!running) { running = true; drawn = 0; requestAnimationFrame(loop); } }
+
+  // ---- Point at a note, tap it, or use the arrow keys ----
+  function noteAt(e) {
+    if (phase !== 'notes') return -1;
+    const o = scope.getBoundingClientRect(), x = e.clientX - o.left - 1, y = e.clientY - o.top - 1;
+    const r = rows(take);
+    let best = -1, dist = 14; // a little slack, for fingers
+    take.notes.forEach((n, i) => {
+      const b = box(n, take, r);
+      const d = Math.hypot(Math.max(b.x - x, 0, x - b.x - b.w), Math.max(b.y - y, 0, y - b.y - b.h));
+      if (d < dist) { dist = d; best = i; }
+    });
+    return best;
+  }
+  function pick(i) { if (i === sel) return; sel = i; describe(); wake(); }
+  function stopSlice() { if (slice) { try { slice.stop(); } catch (e) { /* already over */ } slice = null; } }
+  // Plays that moment of the user's own recording, so they can check a note against what they sang.
+  async function playNote(i) {
+    const { rt } = app();
+    const n = take && take.notes[i], from = takeFrom;
+    if (!n || !from) return;
+    await window.Tone.start();
+    if (takeFrom !== from || phase !== 'notes') return;
+    stopSlice();
+    const ctx = window.Tone.getContext().rawContext;
+    const a = Math.max(0, Math.floor((take.offset + n.t * take.beat - 0.02) * rt.sourceSr));
+    const b = Math.min(from.length, a + Math.ceil((Math.max(0.18, n.d * take.beat) + 0.06) * rt.sourceSr));
+    if (b - a < 32) return;
+    const buf = ctx.createBuffer(1, b - a, rt.sourceSr);
+    const d = buf.getChannelData(0), fade = Math.min(Math.floor(rt.sourceSr * 0.008), (b - a) >> 1);
+    d.set(from.subarray(a, b));
+    for (let k = 0; k < fade; k++) { d[k] *= k / fade; d[d.length - 1 - k] *= k / fade; }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.onended = () => { src.disconnect(); if (slice === src) slice = null; };
+    src.start();
+    slice = src;
+  }
+  scope.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
+    const i = noteAt(e);
+    scope.classList.toggle('pick', i >= 0);
+    if (i >= 0) pick(i);
+  }, { passive: true });
+  scope.addEventListener('pointerleave', () => { if (document.activeElement !== scope) pick(-1); });
+  scope.addEventListener('click', (e) => {
+    const i = noteAt(e);
+    if (i < 0) return;
+    pick(i);
+    splash(e.clientX, e.clientY, colOf(take.notes[i], take, rows(take)));
+    playNote(i);
+  });
+  scope.addEventListener('keydown', (e) => {
+    if (phase !== 'notes') return;
+    const last = take.notes.length - 1;
+    const to = { ArrowRight: sel + 1, ArrowUp: sel + 1, ArrowLeft: sel - 1, ArrowDown: sel - 1, Home: 0, End: last }[e.key];
+    if (to !== undefined) { e.preventDefault(); pick(Math.max(0, Math.min(last, to))); } else if (e.key === 'Enter') { e.preventDefault(); if (sel < 0) pick(0); playNote(sel); }
+  });
+  hear.addEventListener('click', () => { if (phase !== 'notes') return; stopSlice(); hearAt = performance.now(); hear.classList.add('on'); wake(); });
+
+  // ---- The length blocks drive the old select; a dropped file goes through the old file input ----
+  const select = $('recBars');
+  bars.forEach((b) => {
+    const tape = b.querySelector('.vd-tape');
+    for (let i = 0; i < +b.dataset.bars; i++) { const s = document.createElement('i'); s.style.setProperty('--i', i); tape.appendChild(s); }
+    b.addEventListener('click', () => { select.value = b.dataset.bars; select.dispatchEvent(new Event('change', { bubbles: true })); });
+  });
+  const hasFile = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  panel.addEventListener('dragover', (e) => {
+    if (!hasFile(e)) return;
+    e.preventDefault(); // without this the browser would leave the page and open the file
+    const free = !['count', 'rec', 'think'].includes(phase);
+    e.dataTransfer.dropEffect = free ? 'copy' : 'none';
+    if (free && !panel.classList.contains('vd-drop')) panel.classList.add('vd-drop');
+  });
+  panel.addEventListener('dragleave', (e) => { if (!panel.contains(e.relatedTarget)) panel.classList.remove('vd-drop'); });
+  panel.addEventListener('drop', (e) => {
+    panel.classList.remove('vd-drop');
+    if (!hasFile(e)) return;
+    e.preventDefault();
+    if (['count', 'rec', 'think'].includes(phase) || !e.dataTransfer.files.length) return;
+    const one = new DataTransfer();
+    one.items.add(e.dataTransfer.files[0]);
+    const input = $('uploadFile');
+    input.files = one.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+
+  // ---- Follow the app ----
+  let queued = false, said = '';
+  const later = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; sync(); }, 0); };
+  new MutationObserver(() => {
+    if (label.textContent === said) return; // main.js writes the label every frame; only new numbers matter
+    said = label.textContent;
+    const beats = /^\d+$/.test(label.textContent.trim()) ? +label.textContent : 0;
+    sync();
+    if (phase === 'count' && beats) lamps.forEach((l, i) => l.classList.toggle('lit', i <= 4 - beats));
+    if (phase === 'rec' && beats) { const at = total - beats; if (at !== mark.beat || !trail.length) mark = { beat: at, at: performance.now() }; }
+  }).observe(label, { childList: true, characterData: true, subtree: true });
+  const mo = new MutationObserver(later);
+  mo.observe(rec, { attributes: true, attributeFilter: ['class'] });
+  [$('detectedText'), $('humTitle'), $('stems')].forEach((n) => mo.observe(n, { childList: true, characterData: true, subtree: n.id !== 'stems' }));
+  ['click', 'change', 'input', 'keyup'].forEach((t) => document.addEventListener(t, later)); // BPM, undo, open project…
+  new ResizeObserver(([en]) => { W = en.contentRect.width; H = en.contentRect.height; wake(); }).observe(scope);
+  window.addEventListener('load', later);
+})();
+
 // ---------- Step path: the rail fills to the next step, and the step on screen is underlined ----------
 // Only reads the classes main.js already sets on .step-pill (done / active) and which panel is visible.
 (function stepPath() {
