@@ -1,0 +1,133 @@
+/* Voice deck (step 3): one scope that shows your voice live, then the notes Humwave heard in it.
+   Loaded before app.css, so rules that change shared classes start with #panel3. Drawn by the
+   "Voice deck" block in js/fx.js. Only transform and opacity move; nothing here uses blur. */
+
+/* The old meter, waveform and note strip still get their data from main.js; the scope shows it all. */
+#panel3 .meter, #panel3 .rec-wave, #panel3 #srcRoll { display: none; }
+#panel3 .capture { grid-template-columns: 140px minmax(0, 1fr) 190px; }
+#panel3 .capture-opts { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin-bottom: 10px; transition: opacity .25s; }
+#panel3.vd-live .capture-opts { opacity: .45; }
+.vd-hide { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* ---- Length: a tape that measures itself out, one block per bar ---- */
+.vd-len { display: flex; border: 1px solid var(--line2); border-radius: 12px; overflow: hidden; background: rgba(5, 6, 10, .55); transition: opacity .25s; }
+.vd-len.free { opacity: .45; }
+.vd-bar { display: grid; justify-items: center; align-content: center; gap: 3px; min-width: 62px; padding: 6px 8px; border: 0; border-left: 1px solid var(--line); background: none; color: #a9aec6; cursor: pointer; font-size: 13px; }
+.vd-bar:first-child { border-left: 0; }
+.vd-bar b { font-weight: 600; white-space: nowrap; }
+.vd-bar small { font-size: 12px; font-variant-numeric: tabular-nums; color: #a9aec6; }
+.vd-tape { display: flex; gap: 2px; width: 42px; height: 6px; }
+.vd-tape i { flex: 1; border-radius: 1px; background: currentColor; opacity: .3; transform-origin: 0 50%; }
+.vd-bar:hover { color: var(--text); }
+.vd-bar:hover .vd-tape i { animation: vd-measure .5s calc(var(--i) * 45ms) cubic-bezier(.2, .9, .3, 1.2) both; }
+.vd-bar[aria-pressed=true] { color: #ffd7e4; background: linear-gradient(180deg, rgba(255, 79, 139, .24), rgba(255, 79, 139, .08)); }
+.vd-bar[aria-pressed=true] small { color: #ffc2d6; }
+.vd-bar[aria-pressed=true] .vd-tape i { opacity: .8; background: var(--pink); }
+#panel3.vd-live .vd-bar[aria-pressed=true] .vd-tape i { opacity: .3; }
+#panel3.vd-live .vd-bar[aria-pressed=true] .vd-tape i.lit { opacity: 1; }
+@keyframes vd-measure { from { transform: scaleX(0); opacity: 1; } to { transform: scaleX(1); } }
+
+/* ---- Switches and the file button: icon tiles, each with its own moving part ---- */
+#panel3 .vd-tile { position: relative; display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 5px 12px 5px 9px; border: 1px solid var(--line2); border-radius: 12px; background: rgba(5, 6, 10, .55); color: #a9aec6; font-size: 13px; line-height: 1.25; cursor: pointer; text-align: left; white-space: normal; transition: color .2s, border-color .2s, background-color .2s; }
+#panel3 .vd-tile:hover { color: var(--text); border-color: var(--t); transform: none; box-shadow: none; }
+#panel3 .vd-tile small { display: block; font-size: 12px; color: #a9aec6; }
+#panel3 .vd-tile svg { width: 28px; height: 28px; flex: none; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#panel3 .vd-tile input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+#panel3 .vd-tile.on { color: var(--text); border-color: color-mix(in srgb, var(--t) 60%, transparent); background: color-mix(in srgb, var(--t) 11%, #06070c); }
+#panel3 .vd-tile.on svg { color: var(--t); }
+#panel3 .vd-tile:focus-within, #panel3 .vd-tile:focus-visible, .vd-bar:focus-visible, .vd-scope:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.vd-click { --t: var(--amber); }
+.vd-along { --t: var(--violet); }
+.vd-file { --t: var(--green); }
+/* Click: the pendulum hangs aside when off, stands ready when on, and keeps the song's tempo on hover. */
+.vd-click .arm { transform-origin: 12px 19px; transform: rotate(-24deg); opacity: .45; transition: transform .45s var(--spring), opacity .2s; }
+.vd-click.on .arm { transform: rotate(0); opacity: 1; }
+.vd-click.on:hover .arm, #panel3.vd-live .vd-click.on .arm { animation: vd-swing calc(var(--beat, .6s) * 2) ease-in-out infinite; }
+@keyframes vd-swing { 0%, 100% { transform: rotate(-24deg); } 50% { transform: rotate(24deg); } }
+/* My stems: the layers lie flat when off and lift apart when on. */
+.vd-along .ly { transition: transform .45s var(--spring), opacity .2s; }
+.vd-along .l1 { transform: translateY(4px); } .vd-along .l3 { transform: translateY(-4px); }
+.vd-along:not(.on) .l2, .vd-along:not(.on) .l3 { opacity: .35; }
+.vd-along.on .l1, .vd-along.on .l3 { transform: none; }
+.vd-along.on:hover .l1 { transform: translateY(-3px); } .vd-along.on:hover .l3 { transform: translateY(3px); }
+/* Audio file: the page tips and its sound wave pours down. */
+.vd-file .page { transform-origin: 50% 90%; transition: transform .4s var(--spring); }
+.vd-file .fw { transform-origin: 12px 14px; }
+#panel3 .vd-file:hover .page { transform: rotate(-7deg) translateY(-1px); }
+#panel3 .vd-file:hover .fw { animation: vd-pour .7s calc(var(--i) * 80ms) ease-in-out infinite alternate; }
+@keyframes vd-pour { from { transform: scaleY(.35); } to { transform: scaleY(1.3); } }
+
+/* ---- The scope ---- */
+.vd-scope { position: relative; height: 196px; border-radius: 14px; overflow: hidden; border: 1px solid rgba(120, 130, 170, .22); background: linear-gradient(180deg, #080a13, #05060a); transition: border-color .3s, box-shadow .3s; }
+.vd-scope canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.vd-scope[data-phase=count] { border-color: rgba(255, 179, 92, .6); }
+.vd-scope[data-phase=rec] { border-color: rgba(94, 242, 255, .65); box-shadow: 0 0 26px -6px rgba(94, 242, 255, .45); }
+.vd-scope[data-phase=notes] { border-color: rgba(255, 79, 139, .38); }
+.vd-scope[data-phase=notes].pick { cursor: pointer; }
+.vd-msg { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 12px 18px; text-align: center; pointer-events: none; }
+.vd-msg b { font-size: 20px; font-weight: 650; letter-spacing: .2px; }
+.vd-msg span { font-size: 14px; line-height: 1.45; color: #b9bed6; max-width: 62ch; }
+.vd-msg:empty, .vd-scope[data-phase=notes] .vd-msg { display: none; }
+.vd-scope[data-phase=rec] .vd-msg { place-content: end center; padding-bottom: 8px; }
+.vd-scope[data-phase=rec] .vd-msg b { display: none; }
+.vd-scope[data-phase=count] .vd-msg b { color: var(--amber); }
+/* Count-in lamps: one lights per beat. */
+.vd-lamps { display: none; gap: 10px; }
+.vd-scope[data-phase=count] .vd-lamps { display: flex; }
+.vd-lamps i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--amber); opacity: .4; transition: transform .3s var(--spring), opacity .1s; }
+.vd-lamps i.lit { opacity: 1; background: var(--amber); transform: scale(1.25); }
+/* Level verdict while recording */
+.vd-verdict { position: absolute; left: 12px; top: 10px; display: none; align-items: center; gap: 8px; padding: 4px 11px 4px 9px; border-radius: 20px; background: rgba(5, 6, 10, .82); font-size: 14px; font-weight: 600; color: var(--v, #b9bed6); }
+.vd-verdict::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.vd-scope[data-phase=rec] .vd-verdict { display: inline-flex; }
+.vd-verdict[data-v=quiet] { --v: var(--amber); } .vd-verdict[data-v=good] { --v: var(--green); } .vd-verdict[data-v=loud] { --v: #ff7da9; }
+/* What you point at once there are notes */
+.vd-read { position: absolute; left: 12px; top: 9px; right: 12px; display: none; font-size: 14px; color: #b9bed6; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vd-read b { color: #fff; font-size: 15px; margin-right: 6px; }
+.vd-scope[data-phase=notes] .vd-read { display: block; }
+/* Dropping a file: the scope opens like a mouth */
+#panel3.vd-drop .vd-scope { border: 2px dashed var(--green); box-shadow: 0 0 34px -4px rgba(76, 240, 160, .5); }
+#panel3.vd-drop .vd-scope canvas { opacity: .2; }
+
+/* ---- The line under the scope ---- */
+#panel3 .detected { margin-top: 10px; gap: 8px; font-size: 14px; line-height: 1.5; }
+#panel3 #detectedText { flex: 1 1 100%; min-width: 0; color: #c7cbe0; }
+#panel3.vd-live #detectedText { opacity: 0; } /* it still describes the last take */
+#panel3 .vd-act { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; padding: 5px 11px 5px 8px; --accent: var(--a); }
+#panel3 .vd-act:hover { border-color: var(--a); box-shadow: none; }
+.vd-act svg { width: 20px; height: 20px; overflow: visible; fill: none; stroke: var(--a); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.vd-hear { --a: var(--pink); } .vd-save { --a: var(--cyan); } .vd-clear { --a: var(--amber); }
+/* Hear: a mouth of sound opening. While it plays, the line under it follows the take. */
+.vd-hear .arc { transform-origin: 6px 12px; }
+.vd-hear:hover .arc, .vd-hear.on .arc { animation: vd-speak .8s calc(var(--i) * .13s) ease-out infinite; }
+@keyframes vd-speak { 0% { transform: scale(.4); opacity: 0; } 45% { opacity: 1; } 100% { transform: scale(1.2); opacity: 0; } }
+.vd-hear::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 2px; height: 2px; border-radius: 1px; background: var(--pink); transform: scaleX(var(--done, 0)); transform-origin: 0 50%; }
+/* Save: the arrow falls into the tray and the tray catches it. */
+.vd-save:hover .drop { animation: vd-fall .8s cubic-bezier(.5, 0, .9, .6) infinite; }
+.vd-save:hover .tray { animation: vd-catch .8s ease-out infinite; }
+@keyframes vd-fall { 0% { transform: translateY(-7px); opacity: 0; } 30% { opacity: 1; } 65%, 100% { transform: translateY(2px); } }
+@keyframes vd-catch { 0%, 60% { transform: none; } 72% { transform: translateY(2.5px); } 100% { transform: none; } }
+/* Clear: the eraser rubs the line out. */
+.vd-clear:hover .rub { animation: vd-rub .5s ease-in-out infinite alternate; }
+.vd-clear:hover .ink { animation: vd-ink 1s linear infinite alternate; }
+.vd-clear .ink { stroke-dasharray: 14; }
+@keyframes vd-rub { from { transform: translateX(-2px); } to { transform: translateX(4px); } }
+@keyframes vd-ink { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -14; } }
+
+/* One column: the scope sits right under the orb, so you see your voice while you sing; the setup goes last. */
+@media (max-width: 900px) {
+  #panel3 .capture { grid-template-columns: minmax(0, 1fr); }
+  #panel3 .capture-main { display: flex; flex-direction: column; }
+  #panel3 .capture-main > * { order: 2; }
+  #panel3 .capture-main > .vd-scope { order: 1; flex: none; }
+  #panel3 .capture-main > .capture-opts { order: 3; margin: 14px 0 0; }
+  #panel3 .vd-act { min-height: 40px; }
+}
+@media (max-width: 520px) {
+  .vd-len { flex: 1 1 100%; } .vd-bar { flex: 1; min-width: 0; padding: 7px 4px; }
+  #panel3 .vd-tile { flex: 1 1 100%; }
+  .vd-msg b { font-size: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vd-bar *, #panel3 .vd-tile *, #panel3 .vd-act *, .vd-lamps i { animation: none !important; transition: none !important; }
+}

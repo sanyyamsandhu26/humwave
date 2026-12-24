@@ -8,6 +8,7 @@
   <meta name="description" content="Hum an idea, get a song: a music sketchpad." />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="css/voice.css" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <link rel="stylesheet" href="css/app.css" />
   <link rel="stylesheet" href="css/steps.css" />
@@ -152,26 +153,47 @@
         </button>
         <div class="capture-main">
           <div class="capture-opts">
-            <label class="mini">Length
-              <select id="recBars">
-                <option value="1">1 bar</option>
-                <option value="2" selected>2 bars</option>
-                <option value="4">4 bars</option>
-                <option value="8">8 bars</option>
-              </select>
+            <div class="vd-len" role="group" aria-label="Recording length">
+              <button type="button" class="vd-bar" data-bars="1" aria-pressed="false"><span class="vd-tape" aria-hidden="true"></span><b>1 bar</b><small></small></button>
+              <button type="button" class="vd-bar" data-bars="2" aria-pressed="false"><span class="vd-tape" aria-hidden="true"></span><b>2 bars</b><small></small></button>
+              <button type="button" class="vd-bar" data-bars="4" aria-pressed="false"><span class="vd-tape" aria-hidden="true"></span><b>4 bars</b><small></small></button>
+              <button type="button" class="vd-bar" data-bars="8" aria-pressed="false"><span class="vd-tape" aria-hidden="true"></span><b>8 bars</b><small></small></button>
+            </div>
+            <select id="recBars" class="vd-hide" tabindex="-1" aria-hidden="true">
+              <option value="1">1 bar</option>
+              <option value="2" selected>2 bars</option>
+              <option value="4">4 bars</option>
+              <option value="8">8 bars</option>
+            </select>
+            <label class="check vd-tile vd-click">
+              <input type="checkbox" id="metronome" checked />
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3.5h7L19 21H5z"/><path d="M6.2 16h11.6"/><g class="arm"><path d="M12 19V6"/><circle cx="12" cy="9.5" r="1.6" fill="currentColor"/></g></svg>
+              <span>Click + count-in<small id="vdClickNote"></small></span>
             </label>
-            <label class="check"><input type="checkbox" id="metronome" checked /> Click + count-in</label>
-            <label class="check"><input type="checkbox" id="playAlong" checked /> Play my stems while I record</label>
-            <button id="uploadBtn" class="btn small">Use an audio file…</button>
+            <label class="check vd-tile vd-along">
+              <input type="checkbox" id="playAlong" checked />
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path class="ly l3" d="M4 16l8 4 8-4"/><path class="ly l2" d="M4 12l8 4 8-4"/><path class="ly l1" d="M12 4l8 4-8 4-8-4z"/></svg>
+              <span>Play my stems too<small id="vdAlongNote"></small></span>
+            </label>
+            <button id="uploadBtn" type="button" class="btn vd-tile vd-file">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path class="page" d="M6 3h8l4 4v14H6z"/><path class="fw" style="--i:0" d="M9 12.5v3"/><path class="fw" style="--i:1" d="M12 10.5v7"/><path class="fw" style="--i:2" d="M15 12v4"/></svg>
+              <span>Use an audio file<small>pick one or drop it here</small></span>
+            </button>
             <input id="uploadFile" type="file" accept="audio/*" hidden />
           </div>
           <div class="meter"><div id="meterFill"></div></div>
           <canvas id="recWave" class="rec-wave"></canvas>
+          <div id="vdScope" class="vd-scope" data-phase="empty">
+            <canvas id="vdCanvas" aria-hidden="true"></canvas>
+            <div id="vdMsg" class="vd-msg"><b id="vdHead"></b><div class="vd-lamps" aria-hidden="true"><i></i><i></i><i></i><i></i></div><span id="vdTip"></span></div>
+            <div id="vdVerdict" class="vd-verdict"></div>
+            <div id="vdRead" class="vd-read"></div>
+          </div>
           <div class="detected">
-            <span id="detectedText" class="muted">Nothing recorded yet. You can also skip this and let the wand write something.</span>
-            <button id="hearRec" class="btn small" hidden>▶ Hear my recording</button>
-            <button id="saveRec" class="btn small" hidden title="Download what the mic heard as a WAV file">⬇ Save my recording</button>
-            <button id="clearRec" class="btn small" hidden>Clear</button>
+            <span id="detectedText" class="muted" role="status">Nothing recorded yet. You can also skip this and let the wand write something.</span>
+            <button id="hearRec" class="btn small vd-act vd-hear" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.4" fill="currentColor"/><path class="arc" style="--i:0" d="M11 8.5a5 5 0 0 1 0 7"/><path class="arc" style="--i:1" d="M14.5 5.5a9.2 9.2 0 0 1 0 13"/></svg>Hear my recording</button>
+            <button id="saveRec" class="btn small vd-act vd-save" hidden title="Download what the mic heard as a WAV file"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="drop" d="M12 4v10m-4-4l4 4 4-4"/><path class="tray" d="M4 15v5h16v-5"/></svg>Save my recording</button>
+            <button id="clearRec" class="btn small vd-act vd-clear" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ink" d="M5 20h14"/><path class="rub" d="M8 16l7-11 5 3.4L14.5 17H9z"/></svg>Clear</button>
           </div>
           <canvas id="srcRoll" class="roll big" hidden></canvas>
         </div>
