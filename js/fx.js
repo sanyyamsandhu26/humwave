@@ -223,6 +223,378 @@ const mo = new MutationObserver((list) => {
 mo.observe(document.body, { childList: true, subtree: true });
 document.addEventListener('animationend', (e) => { if (e.animationName === 'fx-enter') e.target.classList.remove('fx-enter'); });
 
+// ---------- Song sky: the visualiser strip draws the song itself ----------
+// Reads the app's own stems (window.humwave) and the master analysers; changes nothing in the app.
+//   Bars: spectrum with falling caps.   Wave: the sound as mountain ridges rolling toward you.
+//   Comets: the real upcoming notes fly in and burst when you hear them.
+//   Orbit: one ring per stem, each bead a note that sounds as it passes the front.
+// At rest it is a still star map of the whole song, and the loop sleeps. One canvas, no blur or shadows;
+// 30 fps while recording or when drawing gets slow, so the audio always comes first.
+(function songSky() {
+  const strip = document.getElementById('vizStrip');
+  const cv = document.getElementById('sky');
+  if (!strip || !cv) return;
+  const c = cv.getContext('2d');
+  const hudT = document.getElementById('skyTitle'), hudS = document.getElementById('skySub'), tip = document.getElementById('skyTip');
+  const recBtn = document.getElementById('recBtn'), meter = document.getElementById('meterFill'), playBtn = document.getElementById('playSong');
+  strip.classList.add('sky-on');
+  const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+  const DRUMS = { 35: 'Kick', 36: 'Kick', 37: 'Rim', 38: 'Snare', 39: 'Clap', 40: 'Snare', 42: 'Closed hat', 44: 'Pedal hat', 46: 'Open hat', 49: 'Crash', 51: 'Ride' };
+  const app = () => window.humwave;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  let W = 0, H = 0, raf = 0, lastT = 0, onScreen = true, slow = false, cost = 0;
+  let song = { notes: [], sig: null, lo: 48, hi: 72, beats: 16, stems: [] };
+  let checkedAt = 0, prevPos = null, energy = 0, kick = 0, lastBass = 0;
+  let hits = [];            // what the pointer can name: { x, y, n }
+  let ptr = null, tipW = 0;
+  const sparks = [], caps = [], ridges = [], voice = [];
+
+  const playing = () => { const p = app() && app().player; return !!(p && p.mode && p.mode !== 'stopped'); };
+  const recording = () => !!recBtn && recBtn.classList.contains('recording');
+
+  // Soft round glows, drawn once per colour and then stamped.
+  const glows = new Map();
+  function glow(col) {
+    let g = glows.get(col);
+    if (g) return g;
+    g = document.createElement('canvas'); g.width = g.height = 48;
+    const x = g.getContext('2d'), r = x.createRadialGradient(24, 24, 0, 24, 24, 24);
+    r.addColorStop(0, '#fff'); r.addColorStop(.16, col); r.addColorStop(1, 'transparent');
+    x.fillStyle = r; x.fillRect(0, 0, 48, 48);
+    glows.set(col, g);
+    return g;
+  }
+  function stamp(col, x, y, r, a) { c.globalAlpha = clamp(a, 0, 1); c.drawImage(glow(col), x - r, y - r, r * 2, r * 2); }
+
+  // The audible notes of the whole song, in beats. Rebuilt only when the song changed.
+  function readSong() {
+    const h = app();
+    if (!h || !h.state) return;
+    const { project: p, stems } = h.state;
+    const solo = stems.some((s) => s.solo);
+    const on = stems.filter((s) => (solo ? s.solo : !s.muted));
+    const sig = JSON.stringify([p.sections, p.sectionBars, on.map((s) => [s.id, s.sections, s.phrase.bars, s.phrase.notes.length, s.phrase.notes.reduce((a, n) => a + n.m * 7 + n.t, 0), s.color])]);
+    if (sig === song.sig) return;
+    const notes = [];
+    on.forEach((s, k) => {
+      try { h.stemEvents(s, p, { song: true }).forEach((e) => notes.push({ t: e.t, d: e.d, m: e.m, v: e.v, drum: e.drum, k, col: s.color, name: s.name })); } catch (e) { /* unknown stem: leave it out */ }
+    });
+    notes.sort((a, b) => a.t - b.t);
+    const ms = notes.filter((n) => !n.drum).map((n) => n.m);
+    const lo = ms.length ? ms.reduce((a, b) => Math.min(a, b)) : 48, hi = ms.length ? ms.reduce((a, b) => Math.max(a, b)) : 72;
+    song = { notes, sig, drums: notes.some((n) => n.drum), lo: lo - 1, hi: Math.max(hi + 1, lo + 11), beats: p.sections.length * p.sectionBars * 4, stems: on };
+  }
+
+  // Where the song is *heard* now: the transport runs ahead of the speakers by the look-ahead and output delay.
+  function heardPos() {
+    const pl = app().player, raw = pl.positionBeats();
+    if (raw == null) return null;
+    const T = window.Tone.getContext();
+    const rc = T.rawContext || {}, nat = rc._nativeAudioContext || {}; // the wrapper hides outputLatency
+    const lead = (T.lookAhead || 0) + (rc.outputLatency || nat.outputLatency || rc.baseLatency || 0);
+    let pos = raw - lead * pl.transport().bpm.value / 60;
+    if (pos < 0 && prevPos != null && prevPos > pl.loopBeats / 2) pos += pl.loopBeats; // just looped
+    return pos;
+  }
+
+  // Room for the notes: clear of the controls at the top on phones, and of the text.
+  const top = () => (W < 640 ? 54 : H < 200 ? 50 : 60);
+  const bottom = () => H - (W < 640 ? 34 : 14);
+  function noteY(n) {
+    const a = top(), b = bottom(), split = a + (b - a) * (song.drums ? .76 : 1);
+    if (n.drum) { const lane = n.m <= 36 ? 1 : n.m <= 40 ? .5 : 0; return split + 6 + (b - split - 6) * lane; }
+    return split - (n.m - song.lo) / (song.hi - song.lo) * (split - a);
+  }
+
+  function spark(x, y, col, n, force) {
+    for (let i = 0; i < n && sparks.length < 150; i++) {
+      const a = Math.random() * 6.28, s = (20 + Math.random() * 70) * force;
+      sparks.push({ x, y, vx: Math.cos(a) * s - 30 * force, vy: Math.sin(a) * s, life: 1, col, r: 2 + Math.random() * 3 });
+    }
+  }
+  function drawSparks(dt) {
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const s = sparks[i];
+      s.life -= dt * 1.9; s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 40 * dt;
+      if (s.life <= 0) { sparks.splice(i, 1); continue; }
+      stamp(s.col, s.x, s.y, s.r * (1 + s.life), s.life);
+    }
+  }
+
+  // Thin line along the bottom: the sections, and how far the song has got.
+  function songLine(pos) {
+    const secs = app().state.project.sections, n = secs.length, y = H - 3;
+    c.globalAlpha = 1;
+    for (let i = 0; i < n; i++) {
+      const x = i * W / n + 2, w = W / n - 4, done = clamp(pos / song.beats * n - i, 0, 1);
+      c.fillStyle = '#2a3150'; c.fillRect(x, y, w, 3);
+      if (done > 0) { c.fillStyle = '#5ef2ff'; c.fillRect(x, y, w * done, 3); }
+    }
+  }
+
+  // ----- Rest: a star map of the whole song -----
+  function drawMap(pos) {
+    if (!song.notes.length) {
+      c.lineWidth = 2;
+      ['#5ef2ff', '#b98cff', '#ff4f8b'].forEach((col, k) => {
+        c.strokeStyle = col; c.globalAlpha = .5 - k * .12; c.beginPath();
+        for (let x = 0; x <= W; x += 6) {
+          const env = Math.sin(x / W * Math.PI), y = H * .62 + Math.sin(x * .014 + k * 1.3) * env * H * (.17 - k * .035);
+          x ? c.lineTo(x, y) : c.moveTo(x, y);
+        }
+        c.stroke();
+      });
+      return;
+    }
+    const n = app().state.project.sections.length;
+    c.globalAlpha = 1; c.fillStyle = '#1c2238';
+    for (let i = 1; i < n; i++) c.fillRect(Math.round(i * W / n), top(), 1, bottom() - top());
+    song.notes.forEach((e) => {
+      const x = e.t / song.beats * W, y = noteY(e), w = Math.max(1.5, e.d / song.beats * W - 1);
+      c.fillStyle = e.col; c.globalAlpha = .3; if (!e.drum) c.fillRect(x, y - 1, w, 2);
+      stamp(e.col, x, y, 2.5 + e.v * (e.drum ? 2 : 4), .9);
+      hits.push({ x, y, n: e });
+    });
+    songLine(pos || 0);
+  }
+
+  // ----- Bars -----
+  function drawBars(fft, dt) {
+    const step = W < 640 ? 11 : 15, n = Math.floor(W / step), base = bottom(), tall = base - top() + 4;
+    const g = c.createLinearGradient(0, 0, W, 0);
+    g.addColorStop(0, '#5ef2ff'); g.addColorStop(.5, '#b98cff'); g.addColorStop(1, '#ff4f8b');
+    c.fillStyle = g;
+    for (let i = 0; i < n; i++) {
+      // Equal steps in pitch, not in hertz, so the bass doesn't squeeze into two bars.
+      const f = Math.pow(150, i / n), a = Math.floor(f), db = fft ? fft[a] + (fft[Math.min(a + 1, fft.length - 1)] - fft[a]) * (f - a) : -120;
+      const v = clamp((db + 82 + i / n * 16) / 64, 0, 1) * tall;
+      caps[i] = Math.max(v, (caps[i] || 0) - dt * tall * .55);
+      c.globalAlpha = .92; c.fillRect(i * step + 1, base - v, step - 4, v);
+      c.globalAlpha = .16; c.fillRect(i * step + 1, base + 2, step - 4, Math.min(v * .3, H - base));
+      c.globalAlpha = 1; c.fillRect(i * step + 1, base - caps[i] - 4, step - 4, 2);
+    }
+    // Cut the bars into segments by wiping thin lines through them.
+    c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 1;
+    for (let y = base - 5; y > 0; y -= 6) c.fillRect(0, y, W, 1.5);
+    c.globalCompositeOperation = 'source-over';
+  }
+
+  // ----- Wave: ridges, the newest in front -----
+  function drawWave(wave, now) {
+    const big = H > 220, max = big ? 16 : 7, P = 72;
+    if (wave && (!ridges.length || now - ridges[0].t > 85)) {
+      let z = 0; // start on a rising crossing so a held note stands still
+      for (let i = 1; i < 200; i++) if (wave[i - 1] <= 0 && wave[i] > 0) { z = i; break; }
+      ridges.unshift({ t: now, y: Array.from({ length: P }, (_, i) => wave[z + Math.floor(i * 300 / P)] || 0) });
+      ridges.length = Math.min(ridges.length, max);
+    }
+    const slide = ridges.length ? clamp((now - ridges[0].t) / 85, 0, 1) : 0;
+    const a = top(), b = bottom() - 4;
+    for (let r = ridges.length - 1; r >= 0; r--) {
+      const depth = (r + slide) / max, y0 = b - (b - a) * Math.pow(depth, .8), half = W * (.5 - depth * .2);
+      c.beginPath();
+      for (let i = 0; i < P; i++) {
+        const u = i / (P - 1), env = Math.sin(u * Math.PI);
+        const y = y0 - Math.abs(ridges[r].y[i]) * env * H * .52 * (1 - depth * .4);
+        const x = W / 2 - half + u * half * 2;
+        i ? c.lineTo(x, y) : c.moveTo(x, y);
+      }
+      c.globalAlpha = .85; c.fillStyle = '#070914'; c.fill(); // hides the ridges behind
+      c.globalAlpha = 1 - depth * .85; c.lineWidth = 2.2 - depth * 1.2;
+      c.strokeStyle = `hsl(${186 + depth * 140},100%,${70 - depth * 8}%)`; c.stroke();
+    }
+  }
+
+  // ----- Comets -----
+  function drawComets(pos, dt) {
+    const ahead = W < 640 ? 4 : H > 220 ? 8 : 6, nx = Math.round(W * (W < 640 ? .16 : .2)), px = (W - nx) / ahead;
+    const L = app().player.loopBeats, prev = prevPos == null ? pos - .01 : prevPos > pos ? -1 : prevPos, a = top(), b = bottom();
+    const { sections, sectionBars } = app().state.project;
+    // Beat posts, brighter on the bar; a gate with its name where a section starts.
+    for (let q = Math.ceil(pos); q < pos + ahead; q++) {
+      const x = nx + (q - pos) * px, w = ((q % L) + L) % L, gate = w % (sectionBars * 4) === 0;
+      c.globalAlpha = gate ? .9 : w % 4 === 0 ? .45 : .18; c.fillStyle = gate ? '#5ef2ff' : '#6b769f';
+      c.fillRect(x, a - 4, gate ? 2 : 1, b - a + 8);
+      if (gate) { c.font = '600 14px "Segoe UI", system-ui, sans-serif'; c.fillText(sections[w / (sectionBars * 4)] || '', x + 7, a + 6); }
+    }
+    c.globalAlpha = .55 + kick * .45; c.fillStyle = '#fff'; c.fillRect(nx - 1, a - 6, 2, b - a + 12);
+    c.globalCompositeOperation = 'lighter';
+    for (const e of song.notes) {
+      // The song loops, so the first notes are also on their way in near the end.
+      const dtB = e.t < pos - 2 && pos > L - ahead ? e.t + L - pos : e.t - pos;
+      if (dtB > ahead) { if (e.t > pos) { if (pos <= L - ahead) break; } continue; }
+      const end = dtB + e.d;
+      if (end < -.6) continue;
+      const y = noteY(e), x = nx + dtB * px;
+      if (dtB > 0) {
+        const len = Math.min(e.drum ? 16 : Math.max(20, e.d * px), W - x), far = 1 - dtB / ahead;
+        c.fillStyle = e.col; c.globalAlpha = .2 + far * .4;
+        c.beginPath(); c.moveTo(x, y - 3); c.lineTo(x + len, y); c.lineTo(x, y + 3); c.fill();
+        stamp(e.col, x, y, (e.drum ? 6 : 8) + e.v * 6, .45 + far * .55);
+        hits.push({ x, y, n: e });
+      } else if (end > 0) { // sounding: it burns at the line
+        c.fillStyle = e.col; c.globalAlpha = .6; if (!e.drum) c.fillRect(nx, y - 1.5, end * px, 3);
+        stamp(e.col, nx, y, 15 + e.v * 9 + kick * 5, 1);
+        hits.push({ x: nx, y, n: e });
+      }
+      if (e.t > prev && e.t <= pos) spark(nx, y, e.col, slow ? 2 : e.drum ? 4 : 7, H > 220 ? 1.6 : 1);
+    }
+    drawSparks(dt);
+    c.globalCompositeOperation = 'source-over';
+  }
+
+  // ----- Orbit -----
+  function drawOrbit(pos, fft, now) {
+    const a = top() - (W < 640 ? 4 : 14), cy = (a + H - 8) / 2, ry = (H - 8 - a) / 2, rx = Math.min(W * .46, ry * (H > 220 ? 2.3 : 7)), cx = W / 2;
+    const n = Math.max(1, song.stems.length), turn = 8; // one lap is two bars
+    const core = ry * .2 + kick * ry * .1;
+    c.lineWidth = 1.2;
+    for (let i = 0; i < 48; i++) { // the sun's rays are the spectrum
+      const ang = i / 48 * 6.283 + now / 6000, v = fft ? clamp((fft[1 + (i < 24 ? i : 47 - i) * 2] + 90) / 65, 0, 1) : 0;
+      c.globalAlpha = .75; c.strokeStyle = i % 2 ? '#ffb35c' : '#ff4f8b'; c.beginPath();
+      c.moveTo(cx + Math.cos(ang) * core, cy + Math.sin(ang) * core);
+      c.lineTo(cx + Math.cos(ang) * (core + v * ry * .42), cy + Math.sin(ang) * (core + v * ry * .42)); c.stroke();
+    }
+    c.globalCompositeOperation = 'lighter';
+    stamp('#ffb35c', cx, cy, core * 2.1, .9);
+    const ring = (k) => .4 + .6 * (k + 1) / n;
+    for (let k = 0; k < n; k++) {
+      const s = song.stems[k];
+      c.globalAlpha = .4; c.strokeStyle = s ? s.color : '#5a6590';
+      c.beginPath(); c.ellipse(cx, cy, rx * ring(k), ry * ring(k), 0, 0, 6.283); c.stroke();
+    }
+    if (pos != null) {
+      const L = app().player.loopBeats;
+      for (const e of song.notes) {
+        let d = e.t - pos; if (d < -1 && pos > L - turn) d += L;
+        if (d > turn - 1) { if (pos <= L - turn) break; continue; }
+        if (d + Math.max(e.d, .35) < 0 || d < -turn) continue;
+        const hot = d <= 0, ang = Math.PI / 2 - Math.max(0, d) / turn * 6.283; // the front (bottom) is "now"
+        const x = cx + Math.cos(ang) * rx * ring(e.k), y = cy + Math.sin(ang) * ry * ring(e.k), near = .55 + .45 * Math.sin(ang);
+        stamp(e.col, x, y, (hot ? 13 : 4 + near * 5) * (.7 + e.v * .5), hot ? 1 : .3 + near * .6);
+        hits.push({ x, y, n: e });
+      }
+    }
+    c.globalCompositeOperation = 'source-over';
+  }
+
+  // ----- Your voice while you record: cyan means live input -----
+  function drawVoice() {
+    voice.push(meter ? clamp((parseFloat(meter.style.width) || 0) / 100, 0, 1) : 0);
+    const step = 5, mid = (top() + bottom()) / 2, half = (bottom() - top()) / 2;
+    while (voice.length > W / step) voice.shift();
+    c.fillStyle = '#5ef2ff';
+    voice.forEach((v, i) => { const h = 2 + v * half * 2; c.globalAlpha = .25 + .75 * i / voice.length; c.fillRect(W - (voice.length - i) * step, mid - h / 2, 3, h); });
+  }
+
+  // ----- Words -----
+  function say(t, s) { if (hudT.textContent !== t) hudT.textContent = t; if (hudS.textContent !== s) hudS.textContent = s; }
+  function words(pos) {
+    const h = app();
+    if (!h) return;
+    const p = h.state.project, mode = h.player.mode, bars = p.sections.length * p.sectionBars;
+    if (recording()) return say('Listening', 'your voice, live');
+    if (mode === 'song' && pos != null) {
+      const bar = Math.floor(Math.max(0, pos) / 4), sec = Math.floor(bar / p.sectionBars);
+      return say(p.sections[sec] || '', `bar ${bar % p.sectionBars + 1} of ${p.sectionBars}`);
+    }
+    if (mode && mode !== 'stopped') return say('Preview', '');
+    if (song.notes.length) return say('Your song', `${bars} bars · ${song.stems.length} ${song.stems.length === 1 ? 'stem' : 'stems'}`);
+    say('Your song appears here', 'describe it or hum it');
+  }
+
+  function pointAt() {
+    let best = null, bd = 20;
+    if (ptr) for (const h of hits) { const d = Math.hypot(h.x - ptr.x, h.y - ptr.y); if (d < bd) { bd = d; best = h; } }
+    tip.classList.toggle('on', !!best);
+    if (!best) return;
+    const { n, x, y } = best;
+    const text = `${n.name} · ${n.drum ? DRUMS[n.m] || 'Percussion' : NAMES[((n.m % 12) + 12) % 12] + (Math.floor(n.m / 12) - 1)}`;
+    if (text !== tip.textContent) { tip.textContent = text; tipW = tip.offsetWidth; }
+    tip.style.setProperty('--c', n.col);
+    tip.style.transform = `translate(${clamp(x + 12, 4, Math.max(4, W - tipW - 4))}px, ${clamp(y - 32, 4, H - 30)}px)`;
+  }
+
+  // W and H come from the ResizeObserver below: reading them here would force a page layout on every frame.
+  function size() {
+    const k = Math.min(window.devicePixelRatio || 1, H > 220 ? 1.25 : 1.75), w = Math.round(W * k), h = Math.round(H * k);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    c.setTransform(k, 0, 0, k, 0, 0);
+  }
+
+  function draw(now, dt) {
+    size();
+    c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, W, H);
+    hits = [];
+    const h = app();
+    if (!h || !W) return;
+    if (now - checkedAt > 400 || !song.sig) { readSong(); checkedAt = now; }
+    const live = playing(), isSong = live && h.player.mode === 'song', pos = live ? heardPos() : null;
+    if (reduce.matches || (!live && !recording())) drawMap(isSong ? pos : 0);
+    else if (!live) drawVoice();
+    else {
+      const m = h.player._master;
+      let fft = null, wave = null;
+      try { fft = m.fft.getValue(); wave = m.wave.getValue(); } catch (e) { /* analysers not ready */ }
+      const low = fft ? clamp((fft[1] + 70) / 50, 0, 1) : 0;
+      kick = Math.max(kick - dt * 4, clamp((low - lastBass) * 5, 0, 1)); lastBass = low;
+      let sum = 0; if (wave) for (let i = 0; i < wave.length; i += 4) sum += wave[i] * wave[i];
+      energy = wave ? Math.sqrt(sum * 4 / wave.length) : 0;
+      const scene = h.state.viz;
+      if (scene === 'wave') drawWave(wave, now);
+      else if (scene === 'orbit') drawOrbit(isSong ? pos : null, fft, now);
+      else if (scene === 'particles' && isSong && pos != null) drawComets(pos, dt);
+      else if (scene === 'particles') { // a preview: its notes aren't in the song, so the sound throws the sparks
+        const y = (top() + bottom()) / 2;
+        c.globalCompositeOperation = 'lighter';
+        stamp('#ffb35c', W / 2, y, 12 + energy * H * .5, .9);
+        if (energy > .02) spark(W / 2, y, PALETTE[Math.floor(Math.random() * 5)], 1 + Math.round(energy * 5), 2.5);
+        drawSparks(dt); c.globalCompositeOperation = 'source-over';
+      } else drawBars(fft, dt);
+      if (isSong && pos != null) songLine(pos);
+    }
+    prevPos = pos;
+    words(isSong ? pos : null);
+    pointAt();
+    c.globalAlpha = 1;
+  }
+
+  function frame(now) {
+    raf = 0;
+    const live = playing() || recording();
+    const gap = reduce.matches ? 240 : recording() || slow ? 31 : 0;
+    if (now - lastT >= gap) {
+      const dt = Math.min(.1, (now - lastT) / 1000), t0 = performance.now();
+      lastT = now;
+      draw(now, dt);
+      cost += (performance.now() - t0 - cost) * .05;
+      if (cost > 7) slow = true; else if (cost < 3) slow = false;
+    }
+    if (live && onScreen) raf = requestAnimationFrame(frame);
+    else { sparks.length = 0; ridges.length = 0; voice.length = 0; caps.length = 0; prevPos = null; checkedAt = 0; draw(now, 0); } // settle on the map, then sleep
+  }
+  const wake = () => { if (!raf && onScreen) raf = requestAnimationFrame(frame); };
+
+  // Reasons to wake: playback or recording starts, the song or scene changes, the size changes, a pointer asks for a name.
+  const watch = (node, opt) => node && new MutationObserver(wake).observe(node, opt);
+  watch(document.documentElement, { attributes: true, attributeFilter: ['class'] }); // is-playing, set by liveFrame below
+  watch(playBtn, { attributes: true, attributeFilter: ['class'] });
+  watch(recBtn, { attributes: true, attributeFilter: ['class'] });
+  watch(document.getElementById('stems'), { childList: true });
+  watch(strip, { attributes: true, attributeFilter: ['class'] });
+  const measure = () => { W = strip.clientWidth; H = strip.clientHeight; wake(); };
+  measure();
+  if (window.ResizeObserver) new ResizeObserver(measure).observe(strip);
+  else window.addEventListener('resize', measure);
+  if (window.IntersectionObserver) new IntersectionObserver((e) => { onScreen = e[e.length - 1].isIntersecting; wake(); }).observe(strip);
+  strip.addEventListener('pointermove', (e) => { const r = strip.getBoundingClientRect(); ptr = e.target === cv ? { x: e.clientX - r.left, y: e.clientY - r.top } : null; wake(); }, { passive: true });
+  strip.addEventListener('pointerleave', () => { ptr = null; wake(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && strip.classList.contains('big') && !document.querySelector('.dialog-back:not([hidden])')) document.getElementById('vizBig').click();
+  });
+  wake();
+})();
+
 // Celebrate bigger moments (a stem kept, a song built) from app code.
 export function celebrate(node) {
   if (!node) return;

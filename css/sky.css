@@ -1,0 +1,79 @@
+/* Song sky: the visualiser strip. It draws the real song (see "Song sky" in js/fx.js).
+   Selectors start with #vizStrip so the order of the stylesheets doesn't matter. */
+#vizStrip {
+  height: 126px; border-color: #262c42;
+  background:
+    radial-gradient(60% 130% at 18% 110%, rgba(94, 242, 255, .13), transparent 70%),
+    radial-gradient(55% 120% at 88% -10%, rgba(185, 140, 255, .16), transparent 70%), #05060c;
+}
+#vizStrip.big { height: 62vh; min-height: 300px; }
+/* main.js still draws its old picture on #viz. Hidden, it has no size, so that costs next to nothing. */
+#vizStrip.sky-on #viz { display: none; }
+#sky { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+.sky-hud { position: absolute; left: 14px; top: 11px; display: flex; align-items: baseline; gap: 10px; pointer-events: none; max-width: calc(100% - 250px); white-space: nowrap; }
+.sky-hud b { font-size: 15px; font-weight: 600; letter-spacing: .4px; color: #f3f5ff; }
+.sky-hud span { font-size: 13px; color: #b4bad2; overflow: hidden; text-overflow: ellipsis; }
+.sky-tip {
+  position: absolute; left: 0; top: 0; padding: 3px 9px; border-radius: 9px; font-size: 13px; white-space: nowrap; pointer-events: none;
+  background: #0d1120; border: 1px solid var(--c, var(--cyan)); color: #fff; opacity: 0; transition: opacity .15s;
+}
+.sky-tip.on { opacity: 1; }
+
+/* Scene switch: four pictures and an expander, each moving like the scene it opens. */
+#vizStrip .viz-controls { opacity: 1; gap: 4px; padding: 3px; border-radius: 14px; background: rgba(9, 12, 22, .88); border: 1px solid #2a3048; }
+#vizStrip .viz-controls .chip {
+  --a: var(--cyan);
+  display: inline-flex; align-items: center; justify-content: center; min-width: 36px; height: 34px; padding: 0 8px;
+  border: 0; border-radius: 11px; background: transparent; color: #aab1ca; font-size: 13px;
+}
+#vizStrip .viz-controls [data-viz=wave] { --a: var(--violet); }
+#vizStrip .viz-controls [data-viz=particles] { --a: var(--amber); }
+#vizStrip .viz-controls [data-viz=orbit] { --a: var(--pink); }
+#vizStrip .viz-controls #vizBig { --a: var(--green); }
+#vizStrip .viz-controls .chip:hover { transform: none; color: var(--a); }
+#vizStrip .viz-controls .chip:focus-visible { outline: 2px solid var(--a); outline-offset: 1px; }
+#vizStrip .viz-controls .chip.active { color: var(--a); background: color-mix(in srgb, var(--a) 17%, transparent); }
+#vizStrip .chip svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+#vizStrip .chip .lbl { display: none; margin-left: 7px; }
+#vizStrip .chip.active .lbl { display: inline; }
+#vizStrip #vizBig .lbl { display: none; }
+#vizStrip .chip svg * { transform-box: fill-box; transform-origin: center; }
+
+/* Bars: the columns jump in turn */
+#vizStrip .sk-bars path { transform-origin: 50% 100%; }
+#vizStrip .chip:hover .sk-bars path { animation: sk-jump .6s ease-in-out infinite alternate; }
+#vizStrip .chip:hover .sk-bars path:nth-child(2) { animation-delay: -.45s; } #vizStrip .chip:hover .sk-bars path:nth-child(3) { animation-delay: -.2s; } #vizStrip .chip:hover .sk-bars path:nth-child(4) { animation-delay: -.7s; }
+@keyframes sk-jump { from { transform: scaleY(.35); } to { transform: scaleY(1.15); } }
+/* Wave: the ridges roll toward you */
+#vizStrip .chip:hover .sk-wave path { animation: sk-roll 1.1s linear infinite; }
+#vizStrip .chip:hover .sk-wave path:nth-child(2) { animation-delay: -.37s; } #vizStrip .chip:hover .sk-wave path:nth-child(3) { animation-delay: -.74s; }
+@keyframes sk-roll { 0% { transform: translateY(-5px) scale(.7); opacity: 0; } 50% { opacity: 1; } 100% { transform: translateY(5px) scale(1.1); opacity: 0; } }
+/* Comets: they streak in and the star they hit flares */
+#vizStrip .chip:hover .sk-comets .fly { animation: sk-fly .8s cubic-bezier(.5, 0, .9, .6) infinite; }
+#vizStrip .chip:hover .sk-comets .fly + .fly { animation-delay: -.4s; }
+#vizStrip .chip:hover .sk-comets .hit { animation: sk-hit .4s ease-out infinite; }
+@keyframes sk-fly { from { transform: translateX(9px); opacity: 0; } 40% { opacity: 1; } to { transform: translateX(-7px); opacity: 0; } }
+@keyframes sk-hit { from { transform: scale(1.7); } to { transform: scale(1); } }
+/* Orbit: the moon goes round the planet */
+#vizStrip .sk-orbit .moon { transform-box: view-box; transform-origin: 12px 12px; }
+#vizStrip .chip:hover .sk-orbit .moon { animation: sk-moon 1.5s linear infinite; }
+@keyframes sk-moon { to { transform: rotate(360deg); } }
+/* Expander: the corners push apart, and pull together when it is open */
+#vizStrip #vizBig path { transition: transform .3s var(--spring), rotate .4s var(--spring); }
+#vizStrip #vizBig:hover path:first-child, #vizStrip #vizBig.active:hover path:first-child { transform: translate(2px, -2px); }
+#vizStrip #vizBig:hover path:last-child, #vizStrip #vizBig.active:hover path:last-child { transform: translate(-2px, 2px); }
+#vizStrip #vizBig.active path { rotate: 180deg; }
+
+@media (max-width: 640px) {
+  #vizStrip { height: 148px; }
+  #vizStrip .viz-controls { left: 8px; right: 8px; top: 7px; justify-content: space-between; }
+  #vizStrip .viz-controls .chip { flex: 1; height: 36px; }
+  #vizStrip .viz-controls .chip.active { flex: 2; }
+  #vizStrip .viz-controls #vizBig.active { flex: 1; }
+  .sky-hud { top: auto; bottom: 9px; max-width: calc(100% - 28px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #vizStrip, .sky-tip, #vizStrip #vizBig path { transition: none; }
+  #vizStrip .chip:hover svg * { animation: none !important; }
+}

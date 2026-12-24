@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="css/sky.css" />
   <title>Humwave</title>
   <meta name="theme-color" content="#07080d" />
   <meta name="description" content="Hum an idea, get a song: a music sketchpad." />
@@ -88,12 +89,15 @@
 
   <section class="viz-strip" id="vizStrip">
     <canvas id="viz"></canvas>
+    <canvas id="sky" role="img" aria-label="Live picture of your song"></canvas>
+    <div class="sky-hud" aria-hidden="true"><b id="skyTitle"></b><span id="skySub"></span></div>
+    <div class="sky-tip" id="skyTip" aria-hidden="true"></div>
     <div class="viz-controls">
-      <button data-viz="bars" class="chip">Bars</button>
-      <button data-viz="wave" class="chip">Wave</button>
-      <button data-viz="particles" class="chip">Particles</button>
-      <button data-viz="orbit" class="chip">Orbit</button>
-      <button id="vizBig" class="chip">Big view</button>
+      <button data-viz="bars" class="chip" aria-label="Bars" title="Bars: how much bass, middle and treble you hear"><svg viewBox="0 0 24 24" class="sk-bars" aria-hidden="true"><path d="M4 20v-7"/><path d="M9.5 20V5"/><path d="M15 20V9"/><path d="M20 20v-5"/></svg><span class="lbl">Bars</span></button>
+      <button data-viz="wave" class="chip" aria-label="Wave" title="Wave: the shape of the sound, rolling toward you"><svg viewBox="0 0 24 24" class="sk-wave" aria-hidden="true"><path d="M7 7c2-3 3 1 5 0s3-3 5 0"/><path d="M5 13c3-5 4 1 7 0s4-5 7 0"/><path d="M3 19c4-7 5 1 9 0s5-7 9 0"/></svg><span class="lbl">Wave</span></button>
+      <button data-viz="particles" class="chip" aria-label="Comets" title="Comets: see every note coming before you hear it"><svg viewBox="0 0 24 24" class="sk-comets" aria-hidden="true"><path class="hit" d="M5 9v6"/><path class="fly" d="M10 7h11"/><path class="fly" d="M12 17h8"/></svg><span class="lbl">Comets</span></button>
+      <button data-viz="orbit" class="chip" aria-label="Orbit" title="Orbit: one ring per stem, notes sound as they pass the front"><svg viewBox="0 0 24 24" class="sk-orbit" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="9" opacity=".45"/><circle class="moon" cx="12" cy="3" r="1.6"/></svg><span class="lbl">Orbit</span></button>
+      <button id="vizBig" class="chip" aria-label="Big view" title="Big view (Esc closes it)"><svg viewBox="0 0 24 24" class="sk-big" aria-hidden="true"><path d="M14 4h6v6"/><path d="M10 20H4v-6"/></svg><span class="lbl">Big view</span></button>
     </div>
   </section>
 
