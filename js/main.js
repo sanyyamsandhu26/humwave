@@ -22,7 +22,7 @@ import { buildMidi, downloadBytes } from './export/midi.js';
 import { renderStems as renderAudio, encodeWav } from './export/render.js';
 
 const $ = (id) => document.getElementById(id);
-if (!window.Tone) { $('noTone').hidden = false; throw new Error('Tone.js missing'); }
+if (!window.Tone) throw new Error('Tone.js missing'); // index.html shows the message
 
 function el(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);
