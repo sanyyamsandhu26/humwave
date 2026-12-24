@@ -12,6 +12,7 @@ import { isSoundfontLoaded, loadSoundfont } from './audio/soundfont.js';
 import { isSampleSetLoaded, loadSampleSet } from './audio/sampler.js';
 import { scheduleTrim } from './audio/memory.js';
 import { MicRecorder, decodeFile } from './capture/recorder.js';
+import { CountInTake } from './capture/take.js';
 import { makeTick, findDelay, trustworthy, remember } from './capture/latency.js';
 import { detectMelody } from './capture/pitch.js';
 import { detectBeats } from './capture/beats.js';
@@ -335,7 +336,8 @@ function renderSliders() {
 // ---------------- Step 3: hum + wand ----------------
 const mic = new MicRecorder();
 const ticks = {};
-// Plays a metronome tick at `time` and returns the samples played (the count-in measures latency with them).
+// Plays a metronome tick at `time`. Returns its samples (the count-in measures latency with them) and its
+// source node, so a cancelled take can silence the ticks still to come.
 function click(time, accent) {
   const T = window.Tone;
   const ctx = T.getContext().rawContext;
@@ -351,7 +353,7 @@ function click(time, accent) {
   T.connect(src, T.getDestination());
   src.onended = () => src.disconnect();
   src.start(time);
-  return ticks[k].data;
+  return { data: ticks[k].data, src };
 }
 
 // The count-in clicks come back through the mic when the speakers are on: their delay is this device's
@@ -377,57 +379,79 @@ function setRecUi(stateName, label) {
   b.classList.toggle('armed', stateName === 'countin');
   b.classList.toggle('recording', stateName === 'recording');
   $('recLabel').textContent = label || (stateName === 'idle' ? 'Record' : stateName === 'analyzing' ? 'Listening…' : 'Stop');
+  const live = stateName === 'countin' || stateName === 'recording';
+  b.setAttribute('aria-label', live ? 'Stop recording' : 'Record');
+  b.title = stateName === 'countin' ? 'Click to cancel' : live ? 'Click to stop and keep what you sang. Esc throws it away.' : '';
 }
 
+// The button always does something: starts a take, cancels the count-in, or stops and keeps what was sung.
 async function onRecord() {
-  const T = window.Tone;
-  if (rt.rec === 'recording' && !state.metronome) { finishFree(); return; }
+  if (rt.take) { rt.take.stop(); return; }
+  if (rt.rec === 'recording') { finishFree(); return; }
   if (rt.rec !== 'idle') return;
+  rt.rec = 'opening'; // a second press while the browser asks for the mic must not start a second take
   try {
-    await T.start();
+    await window.Tone.start();
     await mic.open();
+    await player.stop();
+    rt.playingOpt = -1;
+    renderOptions();
+    if (state.metronome) startCountIn();
+    else {
+      mic.start();
+      setRecUi('recording', 'Stop');
+      toast('Recording. Click Stop when you finish.');
+    }
   } catch (e) {
+    setRecUi('idle');
     toast(e.name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it in the browser bar and try again.' : (e.message || 'Could not open the microphone'), true, 6000);
-    return;
   }
-  await player.stop();
-  rt.playingOpt = -1;
-  renderOptions();
-  const bpm = state.project.bpm;
-  const spb = 60 / bpm;
-  if (!state.metronome) {
-    mic.start();
-    setRecUi('recording', 'Stop');
-    toast('Recording. Click Stop when you finish.');
-    return;
-  }
-  const bars = Number(state.recBars);
-  const now = T.now() + 0.15;
-  const winStart = now + 4 * spb;
-  const winEnd = winStart + bars * 4 * spb;
-  const countIn = [];
-  for (let b = 0; b < 4; b++) countIn.push({ t: now + b * spb, ref: click(now + b * spb, b === 0) });
-  for (let b = 0; b < bars * 4; b++) click(winStart + b * spb, b % 4 === 0);
-  mic.start();
-  setRecUi('countin', '4');
-  if (state.playAlong && state.stems.length) player.playSong(state.project, state.stems, { startAt: winStart });
+}
+
+function startCountIn() {
+  const T = window.Tone;
   const ctx = T.getContext();
-  const tick = () => {
-    const t = ctx.currentTime;
-    if (t < winStart) { setRecUi('countin', String(Math.max(1, Math.ceil((winStart - t) / spb)))); requestAnimationFrame(tick); return; }
-    if (t < winEnd) { setRecUi('recording', `${Math.ceil((winEnd - t) / spb)}`); requestAnimationFrame(tick); return; }
-    setTimeout(() => {
-      try { measureCountIn(countIn, spb); } catch (e) { /* keep the previous latency */ }
-      // The take ends `latency` after the window, so wait until the mic has delivered that much.
-      const wait = Math.max(0, winEnd + mic.latency().sec + 0.1 - ctx.currentTime);
-      setTimeout(async () => {
-        const samples = mic.stop(winStart, winEnd);
-        if (state.playAlong) await player.stop();
-        analyse(samples, mic.sr, { bars, aligned: true });
-      }, wait * 1000);
-    }, 180);
-  };
-  requestAnimationFrame(tick);
+  const spb = 60 / state.project.bpm;
+  const withStems = state.playAlong && state.stems.length > 0;
+  mic.start();
+  const take = new CountInTake({
+    now: () => ctx.currentTime,
+    start: T.now() + 0.15,
+    spb,
+    bars: Number(state.recBars),
+    click,
+    onbeat: (phase, left) => setRecUi(phase, String(left)),
+    onend: (sung) => {
+      rt.take = null;
+      if (withStems) player.stop();
+      if (!sung) { discardTake(); return; }
+      setRecUi('analyzing');
+      // The mic hears the last note late, so wait until it has delivered that much.
+      const late = () => Math.max(0, sung.to + mic.latency().sec + 0.1 - ctx.currentTime) * 1000;
+      setTimeout(() => {
+        try { measureCountIn(take.countIn, spb); } catch (e) { /* keep the previous latency */ }
+        setTimeout(() => analyse(mic.stop(sung.from, sung.to), mic.sr, { bars: sung.bars, aligned: true }), late());
+      }, 180);
+    },
+  });
+  rt.take = take;
+  if (withStems) {
+    player.playSong(state.project, state.stems, { startAt: take.from })
+      .then((started) => { if (take.over && started !== false) player.stop(); }) // the stems finished loading after the take ended
+      .catch(() => toast('Could not play your stems. Still recording.', true));
+  }
+}
+
+function discardTake() {
+  mic.discard();
+  setRecUi('idle');
+  toast('Recording cancelled.');
+}
+
+// Esc: throw the current take away. The last recording stays.
+function cancelRecording() {
+  if (rt.take) rt.take.cancel();
+  else if (rt.rec === 'recording') discardTake();
 }
 
 function finishFree() {
@@ -1267,6 +1291,7 @@ function wire() {
   const saveOnLeave = () => { flushSave(); if (state.stems.length) saveVersion(songNow(), "Autosave when leaving", { auto: true }).catch(() => {}); };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveOnLeave(); });
   window.addEventListener("pagehide", saveOnLeave);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cancelRecording(); });
   // Space bar plays/stops the song.
   document.addEventListener('keydown', (e) => {
     if (e.code !== 'Space' || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(document.activeElement.tagName)) return;
