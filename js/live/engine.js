@@ -14,7 +14,7 @@
 //   noteOff { midi }
 //   pitch   { hz, midi, conf, stable }           every 5 ms while voiced
 //   level   { db, hz, conf, flux, thresh, cost } every ~20 ms, for meters
-//   latency { inputMs, detectMs, threadMs, outputMs, totalMs }  an honest estimate, see latencyMs()
+//   latency { inputMs, detectMs, pitchMs, threadMs, outputMs, totalMs }  an honest estimate, see latencyMs()
 //
 // Sounds must be fired at this.ctx.currentTime (never Tone.now(), which adds its lookAhead).
 
@@ -29,6 +29,7 @@ export class LiveEngine {
     this.ctx = null; this.node = null; this.src = null; this.stream = null;
     this.handlers = {};
     this.threadMs = 0; this.inputMs = null;
+    this.pitchMs = 0;       // set by an instrument that waits for the pitch before it sounds
     this.voice = null;
   }
 
@@ -89,7 +90,7 @@ export class LiveEngine {
       }
       if (d.events.some(e => e.type === 'onset')) this.emit('latency', this.latencyMs());
     } else if (d.type === 'frame') {
-      this.emit('level', { time: d.frame / sr, db: d.db, hz: d.hz, conf: d.conf, flux: d.flux, thresh: d.thresh, cost: d.cost });
+      this.emit('level', { time: d.frame / sr, db: d.db, envDb: d.envDb, hz: d.hz, conf: d.conf, flux: d.flux, thresh: d.thresh, cost: d.cost });
     }
   }
 
@@ -98,8 +99,8 @@ export class LiveEngine {
   latencyMs() {
     const c = this.ctx;
     const outputMs = ((c.baseLatency || 0) + (c.outputLatency || 0)) * 1000;
-    const parts = { inputMs: this.inputMs, detectMs: DETECT_MS, threadMs: this.threadMs, outputMs };
-    parts.totalMs = (this.inputMs || 0) + DETECT_MS + this.threadMs + outputMs;
+    const parts = { inputMs: this.inputMs, detectMs: DETECT_MS, pitchMs: this.pitchMs, threadMs: this.threadMs, outputMs };
+    parts.totalMs = (this.inputMs || 0) + DETECT_MS + this.pitchMs + this.threadMs + outputMs;
     parts.inputKnown = this.inputMs != null;
     return parts;
   }

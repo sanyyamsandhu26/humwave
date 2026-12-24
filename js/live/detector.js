@@ -57,7 +57,7 @@ export class LiveDetector {
 
     // Level (RMS of the newest hop, smoothed envelope).
     this.hopSq = 0; this.hopN = 0;
-    this.rmsDb = -120; this.env = 0;
+    this.rmsDb = -120; this.env = 0; this.envDb = -120;   // envDb: peak-following, steadier than rmsDb on low notes
     this.envHist = new Float32Array(6).fill(-120); this.envIdx = 0;
 
     // Resampler to 16 kHz: two cascaded biquad low-passes at 6 kHz (Butterworth), then linear pick.
@@ -153,7 +153,7 @@ export class LiveDetector {
     const envDb = this.env > 1e-6 ? 20 * Math.log10(this.env) : -120;
     const eh = this.envHist; let lo = eh[0];
     for (let i = 1; i < eh.length; i++) if (eh[i] < lo) lo = eh[i];
-    eh[this.envIdx] = envDb; this.envIdx = (this.envIdx + 1) % eh.length;
+    this.envDb = envDb; eh[this.envIdx] = envDb; this.envIdx = (this.envIdx + 1) % eh.length;
     const jump = envDb - lo > 15;
 
     if ((rising || jump) &&this.rmsDb > this.gateDb && this.pos - this.lastOnset >= this.refractory) {
@@ -165,7 +165,7 @@ export class LiveDetector {
       const midi = this.voiced ? hzToMidi(this.f0) : this.lastMidi;
       this.note = { midi, provisional: true, start: this.pos };
       this.candN = 0;
-      push({ type: 'noteOn', frame: this.pos, midi, provisional: true, velocity: velocityFromDb(this.rmsDb) });
+      push({ type: 'noteOn', frame: this.pos, midi, provisional: true, velocity: velocityFromDb(this.rmsDb), envDb: this.envDb });
     }
 
     // Close the note on silence (40 ms under the gate).
@@ -220,7 +220,7 @@ export class LiveDetector {
     if (this.candN > 0 && Math.abs(m - this.cand) < 0.5) this.candN++; else { this.cand = m; this.candN = 1; }
     this.cand = this.cand * 0.5 + m * 0.5;
     const stable = this.candN >= 2;
-    push({ type: 'pitch', frame: this.pos, hz: f0, midi: m, conf: this.conf, stable, db: this.rmsDb });
+    push({ type: 'pitch', frame: this.pos, hz: f0, midi: m, conf: this.conf, stable, db: this.rmsDb, envDb: this.envDb });
     if (!stable) return;
     this.lastMidi = m;
     const note = this.note;
@@ -232,12 +232,12 @@ export class LiveDetector {
       if (Math.abs(m - note.midi) > 0.7) { if (++this.driftN >= 3) {
         push({ type: 'noteOff', frame: this.pos, midi: note.midi });
         this.note = { midi: m, provisional: false, start: this.pos }; this.driftN = 0;
-        push({ type: 'noteOn', frame: this.pos, midi: m, provisional: false, legato: true, velocity: velocityFromDb(this.rmsDb) });
+        push({ type: 'noteOn', frame: this.pos, midi: m, provisional: false, legato: true, velocity: velocityFromDb(this.rmsDb), envDb: this.envDb });
       } } else this.driftN = 0;
     } else if (this.rmsDb > this.gateDb + 6) {
       // A soft hum that never made a sharp attack still starts a note once it's stable.
       this.note = { midi: m, provisional: false, start: this.pos };
-      push({ type: 'noteOn', frame: this.pos, midi: m, provisional: false, soft: true, velocity: velocityFromDb(this.rmsDb) });
+      push({ type: 'noteOn', frame: this.pos, midi: m, provisional: false, soft: true, velocity: velocityFromDb(this.rmsDb), envDb: this.envDb });
     }
   }
 }

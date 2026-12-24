@@ -29,7 +29,7 @@ class HumwaveLive extends AudioWorkletProcessor {
     if (++this.blocks % this.frameEvery === 0) {
       const d = this.det;
       this.port.postMessage({
-        type: 'frame', frame: currentFrame + ch.length, db: d.rmsDb, hz: d.voiced ? d.f0 : 0, conf: d.conf,
+        type: 'frame', frame: currentFrame + ch.length, db: d.rmsDb, envDb: d.envDb, hz: d.voiced ? d.f0 : 0, conf: d.conf,
         flux: d.flux, thresh: d.thresh,
         cost: now ? { mean: this.costSum / Math.max(1, this.costN), max: this.costMax, n: this.costN } : null,
       });
