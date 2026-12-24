@@ -5,6 +5,7 @@ import { GENRES, GENRE_GROUPS, genreById } from './data/genres.js';
 import { NOTE_NAMES, SCALES, SCALE_LABELS, detectKey, isMinorish, midiToName, snapToScale, mod } from './theory.js';
 import { celebrate } from './fx.js';
 import { History, saveVersion, maybeAutoVersion, initVersions, listVersions, getVersion, deleteVersion, saveTake, listTakes, takeSamples, timeAgo } from './history.js';
+import { writeCopy, snoozeWarning, onSaveFile, protectStorage, storageStatus } from './safekeep.js';
 import { DEFAULT_SOUND } from './audio/fxchain.js';
 import { player } from './audio/player.js';
 import { midiOut } from './audio/midiout.js';
@@ -74,8 +75,11 @@ function neededInstruments() {
 // Writes the working copy, records an undo step if the song changed, and makes timed autosave versions.
 function flushSave() {
   clearTimeout(saveTimer);
-  try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* storage full: versions in IndexedDB still work */ }
-  if (undoHist.commit()) maybeAutoVersion(songNow(), undoHist.lastLabel);
+  writeCopy(STORE, state);
+  if (undoHist.commit()) {
+    maybeAutoVersion(songNow(), undoHist.lastLabel);
+    if (state.stems.length) protectStorage();
+  }
   renderHistoryUi();
 }
 
@@ -85,7 +89,7 @@ function applySong(song) {
   state.project = { ...defaultState().project, ...song.project };
   state.stems = song.stems;
   rt.openStem = null;
-  try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* ignore */ }
+  writeCopy(STORE, state);
   renderAll();
   if (!state.stems.length) player.stop(); else restartIfPlaying();
 }
@@ -110,7 +114,7 @@ function renderHistoryUi(flash = true) {
   if (!flash || !s) return;
   s.classList.remove('flash'); void s.offsetWidth; s.classList.add('flash');
 }
-// Keep a version before anything replaces the whole song.
+// Keep a version before anything replaces the whole song. Null if there was no song or it couldn't be kept.
 function versionBefore(label) {
   flushSave();
   if (state.stems.length) return saveVersion(songNow(), label).catch(() => null);
@@ -119,6 +123,8 @@ function versionBefore(label) {
 
 async function renderVersions() {
   const list = $('versionList');
+  if (!$('storageState')) list.parentNode.insertBefore(el('p', { class: 'muted small', id: 'storageState' }), list.previousElementSibling);
+  storageStatus().then((text) => { $('storageState').textContent = text; });
   const takesList = $('takeList');
   let versions = [], takes = [];
   try { versions = await listVersions(); takes = await listTakes(); } catch (e) {
@@ -784,7 +790,7 @@ async function buildFromPrompt(text, { again = false } = {}) {
   try {
     await player.stop();
     const before = { project: JSON.parse(JSON.stringify(state.project)), stemCount: state.stems.length, stems: JSON.parse(JSON.stringify(state.stems)), replaced: !adding && state.stems.length > 0 };
-    if (before.replaced) await saveVersion(songNow(), `Before building: ${text.slice(0, 50)}`, { auto: true }).catch(() => {});
+    const kept = !before.replaced || await saveVersion(songNow(), `Before building: ${text.slice(0, 50)}`, { auto: true }).then(() => true, () => false);
     const res = composeFromPrompt(text, {
       project: state.project, stems: adding ? state.stems : [], source: rt.source, sourceKind: rt.sourceKind,
       fallbackGenreId: state.genreId, seed: Math.floor(Math.random() * 1e9),
@@ -810,7 +816,7 @@ async function buildFromPrompt(text, { again = false } = {}) {
     $('promptUnderstood').textContent = `Built ${ids.length} stem${ids.length > 1 ? 's' : ''}: ${describeSpec(res.spec, res.style, state.project)}`;
     $('promptResult').hidden = false;
     save(); renderAll();
-    toast(before.replaced ? 'Built a new song from your idea. Playing it now (your previous song is in Versions, or press Undo).' : before.stemCount ? 'Added to your song. Playing it now.' : 'Built your song. Playing it now.');
+    toast(before.replaced ? `Built a new song from your idea. Playing it now (${kept ? 'your previous song is in Versions, or press Undo' : 'press Undo to get your previous song back'}).` : before.stemCount ? 'Added to your song. Playing it now.' : 'Built your song. Playing it now.');
     flushSave();
     saveVersion(songNow(), `Built from prompt: ${text.slice(0, 60)}`, { auto: true }).catch(() => {});
     setTimeout(() => celebrate($('songBuild')), 50);
@@ -930,6 +936,7 @@ async function exportAllStemWavs() {
 function saveProjectFile() {
   const data = JSON.stringify({ app: 'humwave', version: 1, project: state.project, stems: state.stems }, null, 1);
   downloadBytes(new TextEncoder().encode(data), `${safeName(state.project.name)}.humwave.json`, 'application/json');
+  snoozeWarning();
   toast('Project file saved. Send it to your friend, or open it here later.');
 }
 
@@ -948,7 +955,8 @@ async function openProjectFile(file) {
 }
 
 async function newProject() {
-  await versionBefore("Before starting a new project");
+  const hadSong = state.stems.length > 0;
+  const kept = await versionBefore("Before starting a new project");
   await player.stop();
   const keep = { category: state.category, instrumentId: state.instrumentId, genreId: state.genreId, viz: state.viz };
   Object.assign(state, defaultState(), keep);
@@ -957,7 +965,7 @@ async function newProject() {
   clearRecording();
   rt.options = [];
   save(); renderAll();
-  toast("New project. Your previous song is in Versions, and Ctrl+Z brings it back.");
+  toast(!hadSong ? 'New project.' : `New project. ${kept ? 'Your previous song is in Versions, and Ctrl+Z brings it back.' : 'Ctrl+Z brings your previous song back.'}`);
 }
 
 // ---------------- FL Studio dialog ----------------
@@ -1246,6 +1254,7 @@ function wire() {
     renderMidiOutputs();
   };
   $('midiMute').onchange = (e) => { midiOut.muteApp = e.target.checked; };
+  onSaveFile(saveProjectFile);
   // Undo, redo, versions
   $("undoBtn").onclick = doUndo;
   $("redoBtn").onclick = doRedo;
