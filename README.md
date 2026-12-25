@@ -74,10 +74,14 @@ To check the hum detector after changing it, open the app, then in the browser c
 
 Click **FL Studio** in the top bar.
 
-- **MIDI file**: every stem becomes its own track. Drag it into the Playlist or a Piano Roll and
-  choose any FL Studio instrument. Drums use standard drum note numbers, so they line up with FPC.
-- **WAV**: File → *Export each stem as WAV* gives one audio file per stem, all the same length,
-  so they line up when you drop them into the Playlist.
+- **Everything in one zip**: File → *Export each stem as WAV* downloads one zip with a WAV per
+  stem, the MIDI file and a read-me with the song's tempo and key. The WAVs are all the same
+  length, so they line up when you drop them on the Playlist at bar 1. Set FL Studio's tempo to
+  the song's BPM first.
+- **MIDI file**: every stem becomes its own track. In FL Studio choose File → Import → MIDI file,
+  tick *Create one channel per track* and leave *Realign events* off. Then pick a sound for each
+  channel. Drums use General MIDI note numbers, which FPC's *Empty* preset also uses. Risers and
+  other effects made by code are not in the MIDI file, because they have no notes to play.
 - **Live**: install the free *loopMIDI*, create a port, enable it in FL Studio under
   Options → MIDI Settings, then in Humwave click Connect, pick the port and turn on live sending.
 
@@ -98,5 +102,5 @@ Click **FL Studio** in the top bar.
 - `js/data/instruments.js`: the instrument catalog
 - `js/capture/`: microphone, pitch and beat detection
 - `js/audio/`: sound engine, drum kits, synths, effects, playback and live MIDI
-- `js/export/`: MIDI and WAV export
+- `js/export/`: MIDI and WAV export, and the zip of stems
 - `serve.ps1`, `start.bat`: the local server (built into Windows, nothing to install)
