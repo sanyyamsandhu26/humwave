@@ -199,6 +199,315 @@ document.addEventListener('scroll', hideBubble, true);
 document.addEventListener('focusin', (e) => { const t = e.target.closest && e.target.closest('[title], [data-tip]'); if (t && e.target.matches(':focus-visible')) showBubble(t); });
 document.addEventListener('focusout', hideBubble);
 
+// Only the FL Studio window (below) uses these three.
+import * as flSong from './song.js';
+import * as flTheory from './theory.js';
+import { midiOut as flOut } from './audio/midiout.js';
+
+// ---------- FL Studio window: a patch bay between Humwave and FL ----------
+// main.js still exports, connects and sends. This draws the real stems travelling across, picks between the
+// three ways in, ticks off steps, and shows rendering progress by reading the toast main.js writes.
+(function patchBay() {
+  const byId = (id) => document.getElementById(id);
+  const back = byId('flDialog'), view = byId('flScene'), stateLine = byId('flState');
+  if (!back || !view || !stateLine) return;
+  const box = back.querySelector('.fl');
+  const tabs = [...box.querySelectorAll('[role=tab]')];
+  const wavs = byId('flWavs'), toastEl = byId('toast');
+  const MAX = 8;                       // rows drawn; the rest become "+n more"
+  const COLS = { midi: '#ffb35c', wav: '#b98cff', live: '#5ef2ff' };
+  let mode = 'midi', timer = 0, raf = 0, lastDraw = 0;
+  let pic = null, geo = null, rows = [], sig = '', total = 4;
+  let bits = [], beat = 0, wasPlaying = false, joined = 0;
+  let job = null;                      // stems being rendered: { row, done: Set }
+
+  const app = () => window.humwave || {};
+  const song = () => (app().state ? app().state : { project: { sections: [], sectionBars: 4, bpm: 100, key: 0, scale: 'minor' }, stems: [] });
+  const linked = () => !!flOut.output;
+  const sending = () => linked() && flOut.enabled;
+  const playing = () => !!app().player && app().player.mode === 'song';
+  const isFx = (s) => s.role === 'sfx';
+
+  function readSong() {
+    const { project, stems } = song();
+    total = Math.max(4, flSong.songBeats(project));
+    const heard = new Set(flSong.audibleStems(project, stems).map((s) => s.id));
+    rows = stems.slice(0, MAX).map((s) => {
+      const ev = flSong.stemEvents({ ...s, sound: { ...s.sound, humanize: 0 } }, project, { song: true });
+      const ms = ev.map((e) => e.m), lo = Math.min(...ms), span = Math.max(1, Math.max(...ms) - lo);
+      return { s, ev, lo, span, heard: heard.has(s.id), next: 0, flash: 0 };
+    });
+    seek(beat);
+  }
+  function seek(b) { beat = b; rows.forEach((r) => { const i = r.ev.findIndex((e) => e.t > b); r.next = i < 0 ? r.ev.length : i; }); }
+
+  // Everything that stands still is drawn once, on a canvas that is not in the page (text on one that is
+  // restyles the whole page). Sizes are read here only, never in the frame loop.
+  function build() {
+    const w = view.clientWidth, h = view.clientHeight;
+    if (!w || !h) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    pic = document.createElement('canvas');
+    pic.width = view.width = Math.round(w * dpr); pic.height = view.height = Math.round(h * dpr);
+    const c = pic.getContext('2d');
+    c.scale(dpr, dpr);
+    const small = w < 520, pad = small ? 10 : 16, top = 34;
+    const side = Math.round(w * (small ? 0.35 : 0.36));
+    const more = song().stems.length - rows.length;
+    const rowH = Math.min(30, (h - top - 10 - (more > 0 ? 16 : 0)) / Math.max(1, rows.length));
+    const y0 = top + (h - top - 10 - (more > 0 ? 16 : 0) - rowH * rows.length) / 2;
+    geo = { w, h, dpr, pad, side, rowH, rx: w - pad - side, cx: w / 2, cy: top + (h - top - 10) / 2, y: (i) => y0 + rowH * (i + 0.5) };
+    const font = (px, bold) => { c.font = `${bold ? '600 ' : ''}${px}px "Segoe UI", system-ui, sans-serif`; };
+    const fit = (t, max) => { if (c.measureText(t).width <= max) return t; let s = t; while (s && c.measureText(`${s}…`).width > max) s = s.slice(0, -1); return `${s}…`; };
+    c.textBaseline = 'middle';
+    font(12, true); c.fillStyle = '#aeb4cf';
+    c.fillText('Your song', pad, 17);
+    c.fillText('FL Studio', geo.rx, 17);
+    if (!rows.length) {
+      c.textAlign = 'center'; font(14); c.fillStyle = '#c7cbe0';
+      c.fillText(fit('Your stems will show up here', w - 30), w / 2, h / 2 + 8);
+      return;
+    }
+    rows.forEach((r, i) => {
+      const y = geo.y(i), ih = Math.max(5, rowH - 5), col = r.s.color;
+      // Left: the stem's real notes over the whole song
+      c.globalAlpha = 0.13; c.fillStyle = col; c.fillRect(pad, y - ih / 2, side, ih);
+      c.globalAlpha = 0.95;
+      const nh = Math.max(1.5, Math.min(3, ih / 6));
+      for (const e of r.ev) c.fillRect(pad + (e.t / total) * side, y - ih / 2 + 2 + (1 - (e.m - r.lo) / r.span) * (ih - nh - 4), Math.max(1, (e.d / total) * side - 0.6), nh);
+      // Right: a channel, named after the stem
+      c.globalAlpha = 1; c.fillStyle = '#171b2a'; c.fillRect(geo.rx, y - ih / 2, side, ih);
+      c.globalAlpha = 0.45; c.fillStyle = col; c.fillRect(geo.rx, y - ih / 2, 3, ih);
+      const px = Math.min(13, Math.floor(ih * 0.72)), nameW = small ? side - 24 : side * 0.5;
+      c.globalAlpha = 1; font(px); c.fillStyle = '#e8eaf4';
+      if (px >= 8) c.fillText(fit(r.s.name, nameW - 6), geo.rx + 20, y);
+      if (!small) strip(c, r, geo.rx + 20 + nameW, y, side - nameW - 28, ih);
+      cable(c, i, 0.32, 1.5);
+    });
+    if (more > 0) { font(12); c.fillStyle = '#aeb4cf'; c.fillText(`+${more} more`, geo.rx, h - 10); }
+    c.globalAlpha = 1;
+  }
+  // What lands in FL: first-bars notes to edit, a sound to place, or a meter waiting for signal.
+  function strip(c, r, x, y, w, ih) {
+    c.fillStyle = r.s.color; c.globalAlpha = 0.8;
+    if (mode === 'wav') {
+      const n = Math.floor(w / 3), amp = new Array(n).fill(0.08);
+      r.ev.forEach((e) => { const k = Math.min(n - 1, Math.floor((e.t / total) * n)); amp[k] = Math.max(amp[k], e.v); if (k + 1 < n) amp[k + 1] = Math.max(amp[k + 1], e.v * 0.6); });
+      amp.forEach((a, k) => { const ah = Math.max(1, a * (ih - 6)); c.fillRect(x + k * 3, y - ah / 2, 2, ah); });
+    } else if (mode === 'midi') {
+      const from = r.ev.length ? Math.floor(r.ev[0].t / 4) * 4 : 0;
+      r.ev.filter((e) => e.t < from + 8).forEach((e) => c.fillRect(x + ((e.t - from) / 8) * w, y - ih / 2 + 3 + (1 - (e.m - r.lo) / r.span) * (ih - 9), Math.max(2, (Math.min(e.d, from + 8 - e.t) / 8) * w - 1), 3));
+    } else { c.globalAlpha = 0.16; c.fillRect(x, y - 2, w, 4); }
+  }
+  // Two curves that squeeze through the connector in the middle. half: 0 = our side, 1 = FL's side.
+  function curve(i, half) {
+    const y = geo.y(i), x1 = geo.pad + geo.side, gap = 15, d = (geo.cx - gap - x1) * 0.55;
+    const yc = geo.cy + (i - (rows.length - 1) / 2) * 2.2;
+    return half ? [geo.cx + gap, yc, geo.cx + gap + d, yc, geo.rx - d, y, geo.rx, y] : [x1, y, x1 + d, y, geo.cx - gap - d, yc, geo.cx - gap, yc];
+  }
+  function cable(c, i, alpha, width) {
+    c.globalAlpha = alpha; c.strokeStyle = rows[i].s.color; c.lineWidth = width;
+    for (const half of [0, 1]) { const p = curve(i, half); c.beginPath(); c.moveTo(p[0], p[1]); c.bezierCurveTo(...p.slice(2)); c.stroke(); }
+  }
+  function at(i, u) {
+    if (u > 0.46 && u < 0.54) return [geo.cx + ((u - 0.5) / 0.04) * 15, geo.cy + (i - (rows.length - 1) / 2) * 2.2];
+    const half = u < 0.5 ? 0 : 1, t = half ? (u - 0.54) / 0.46 : u / 0.46, v = 1 - t, p = curve(i, half);
+    const f = (k) => v * v * v * p[k] + 3 * v * v * t * p[k + 2] + 3 * v * t * t * p[k + 4] + t * t * t * p[k + 6];
+    return [f(0), f(1)];
+  }
+
+  function connector(c) {
+    const { cx, cy } = geo, col = COLS[mode];
+    c.globalAlpha = 1; c.lineWidth = 2; c.strokeStyle = col; c.fillStyle = '#0d101a';
+    if (mode === 'live') {
+      const off = 7 * (1 - joined);
+      c.beginPath(); c.roundRect(cx - 17 - off, cy - 13, 16, 26, 5); c.fill(); c.stroke();
+      c.beginPath(); c.roundRect(cx + 1 + off, cy - 13, 16, 26, 5); c.fill(); c.stroke();
+      c.fillStyle = col;
+      c.fillRect(cx - 1 - off, cy - 7, 7, 3); c.fillRect(cx - 1 - off, cy + 4, 7, 3);
+      return;
+    }
+    // A file with its corner folded, holding notes or a wave
+    c.beginPath(); c.moveTo(cx - 14, cy - 18); c.lineTo(cx + 6, cy - 18); c.lineTo(cx + 14, cy - 10); c.lineTo(cx + 14, cy + 18); c.lineTo(cx - 14, cy + 18); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = col;
+    if (mode === 'midi') { c.fillRect(cx - 8, cy + 6, 7, 3); c.fillRect(cx - 2, cy, 7, 3); c.fillRect(cx + 2, cy - 6, 6, 3); }
+    else [5, 11, 16, 8, 12].forEach((a, k) => c.fillRect(cx - 9 + k * 4, cy + 1 - a / 2, 2, a));
+  }
+
+  function draw(dt) {
+    if (!pic || !geo) return;
+    const c = view.getContext('2d'), still = reduce.matches;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1;
+    c.clearRect(0, 0, view.width, view.height); c.drawImage(pic, 0, 0);
+    if (!rows.length) return;
+    c.scale(geo.dpr, geo.dpr);
+    const want = linked() ? 1 : 0;
+    joined = still ? want : joined + (want - joined) * Math.min(1, dt * 9);
+    const live = playing(), open = mode !== 'live' || sending();
+    if (!still) {
+      // The song's own notes set off as the playhead reaches them; without playback, a quiet run-through.
+      const pos = live ? app().player.positionBeats() : null;
+      const now = pos != null ? pos : (beat + dt * (song().project.bpm / 60)) % total;
+      if (live !== wasPlaying || now < beat - 0.01 || now - beat > 4) { wasPlaying = live; seek(now < 0.5 ? 0 : now); }
+      beat = now;
+      rows.forEach((r, i) => {
+        while (r.next < r.ev.length && r.ev[r.next].t <= beat) {
+          const e = r.ev[r.next++];
+          if (r.heard && bits.length < 140) bits.push({ i, u: 0, len: Math.min(16, 4 + e.d * 5), v: e.v });
+        }
+      });
+      c.globalAlpha = live ? 0.9 : 0.35; c.fillStyle = '#fff';
+      c.fillRect(geo.pad + (beat / total) * geo.side, 28, 1.5, geo.h - 36);
+    }
+    rows.forEach((r, i) => {
+      r.flash = Math.max(0, r.flash - dt * 3.5);
+      const y = geo.y(i), ih = Math.max(5, geo.rowH - 5);
+      const done = job && job.done.has(i), busy = job && job.row === i;
+      const lit = Math.max(r.flash, done ? 0.7 : 0, busy ? 0.35 : 0);
+      if (lit > 0.02) { c.globalAlpha = lit * 0.4; c.fillStyle = r.s.color; c.fillRect(geo.rx, y - ih / 2, geo.side, ih); }
+      c.globalAlpha = 0.3 + 0.7 * lit; c.fillStyle = r.s.color;
+      c.beginPath(); c.arc(geo.rx + 11, y, Math.min(4, ih / 3), 0, 7); c.fill();
+      if (mode === 'live' && geo.w >= 520 && r.flash > 0.02) { const x = geo.rx + 20 + geo.side * 0.5, w = geo.side * 0.5 - 28; c.globalAlpha = 0.95; c.fillRect(x, y - 2, w * r.flash, 4); }
+      if (busy) cable(c, i, 0.9, 2.5);
+    });
+    connector(c);
+    bits = bits.filter((b) => {
+      b.u += dt / 1.1;
+      if (!open && b.u > 0.45) return false;          // nothing is plugged in: the note stops here
+      if (b.u < 0) return true;                        // still waiting its turn in a burst
+      if (b.u >= 1) { rows[b.i].flash = 0.45 + b.v * 0.55; return false; }
+      const [x, y] = at(b.i, b.u);
+      c.globalAlpha = open ? 1 : Math.max(0, 1 - b.u * 2);
+      c.fillStyle = rows[b.i].s.color;
+      if (mode === 'midi') c.fillRect(x - b.len / 2, y - 2, b.len, 4);
+      else if (mode === 'wav') for (let k = -2; k <= 2; k++) c.fillRect(x + k * 3, y - (5 - Math.abs(k) * 1.8) * b.v - 1, 1.6, (10 - Math.abs(k) * 3.6) * b.v + 2);
+      else { c.beginPath(); c.arc(x, y, 2 + b.v * 2.4, 0, 7); c.fill(); }
+      return true;
+    });
+  }
+  // 30 frames a second, and only while the window is open.
+  function frame(t) {
+    raf = requestAnimationFrame(frame);
+    if (t - lastDraw < 30) return;
+    draw(Math.min(0.1, (t - lastDraw) / 1000)); lastDraw = t;
+  }
+
+  // ----- Words and steps -----
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  function say(text) { if (stateLine.textContent !== text) stateLine.textContent = text; }
+  function status() {
+    const { stems } = song();
+    if (!stems.length) return 'Nothing to send yet. Make a song or keep an idea as a stem first.';
+    if (job) return job.row >= 0 ? `Rendering ${rows[job.row] ? rows[job.row].s.name : 'your stems'}…` : 'Rendering your stems…';
+    if (mode === 'midi') return `${plural(stems.length, 'stem')} as notes you can edit.${stems.some(isFx) ? ' Risers and effects have no melody, so there is little to edit in those.' : ''}`;
+    if (mode === 'wav') return `${plural(stems.length, 'stem')} as finished sound${stems.length > 1 ? ', all the same length so they line up' : ''}.`;
+    if (!linked()) return 'Not connected yet, so notes stop at the plug.';
+    if (!flOut.enabled) return `Connected to ${flOut.output.name}. Turn on "Send notes live".`;
+    return playing() ? `Sending to ${flOut.output.name}.` : `Ready to send to ${flOut.output.name}. Press Play song.`;
+  }
+  function marks() {
+    box.querySelectorAll('.fl-steps').forEach((ol) => {
+      const all = [...ol.querySelectorAll('.fl-step')], first = all.find((b) => !b.classList.contains('done'));
+      all.forEach((b) => { b.classList.toggle('next', b === first); b.setAttribute('aria-pressed', String(b.classList.contains('done'))); });
+    });
+  }
+  function tick(id, on) { const b = byId(id); if (b && b.classList.contains('done') !== on) { b.classList.toggle('done', on); marks(); } }
+  function sync() {
+    const { project, stems } = song();
+    const now = JSON.stringify([project.bpm, project.key, project.scale, project.sectionBars, stems.map((s) => [s.id, s.name, s.sections, s.muted, s.solo, s.phrase.notes.length])]);
+    if (now !== sig) {
+      sig = now;
+      box.querySelectorAll('[data-fl=bpm]').forEach((n) => { n.textContent = project.bpm; });
+      byId('flKey').textContent = `${flTheory.NOTE_NAMES[project.key]} ${(flTheory.SCALE_LABELS[project.scale] || project.scale || '').toLowerCase()}`;
+      box.style.setProperty('--beat', `${60 / (project.bpm || 100)}s`);
+      bits = []; readSong(); build();
+    }
+    byId('flMidi').disabled = !stems.length;
+    wavs.disabled = !stems.length || !!job;
+    byId('flPlay').disabled = !stems.length;
+    byId('flPlay').classList.toggle('on', playing());
+    byId('flPlayTxt').textContent = playing() ? 'Stop' : 'Play song';
+    box.classList.toggle('linked', linked());
+    byId('flPort').hidden = !flOut.access;
+    tick('flStepLink', linked()); tick('flStepSend', sending());
+    say(status());
+    if (reduce.matches) draw(0);
+  }
+  function choose(m, focus) {
+    mode = m; box.dataset.mode = m; bits = [];
+    tabs.forEach((t) => {
+      const on = t.dataset.mode === m;
+      t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1;
+      byId(t.getAttribute('aria-controls')).hidden = !on;
+      if (on && focus) t.focus();
+    });
+    build(); sync();
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => choose(t.dataset.mode));
+    t.addEventListener('keydown', (e) => {
+      const go = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!go) return;
+      e.preventDefault(); choose(tabs[(i + go + tabs.length) % tabs.length].dataset.mode, true);
+    });
+  });
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('.fl-step');
+    if (!b || b.id) return;            // steps with an id tick themselves
+    b.classList.toggle('done'); marks();
+  });
+
+  // ----- Buttons -----
+  // A download sends a burst of notes down every cable.
+  function burst() {
+    if (reduce.matches) return;
+    rows.forEach((r, i) => { for (let k = 0; k < 7; k++) bits.push({ i, u: -k * 0.07 - i * 0.03, len: 8, v: 0.9 }); });
+  }
+  byId('flMidi').addEventListener('click', () => { burst(); tick('flStepMidi', true); });
+  wavs.addEventListener('click', () => {
+    if (job) return;
+    burst();
+    job = { row: -1, done: new Set() }; wavs.classList.add('busy'); sync();
+    document.querySelector('#fileMenu [data-act=stemwavs]').click();
+  });
+  byId('flPlay').addEventListener('click', () => byId('playSong').click());
+  function finish(ok) { job = null; wavs.classList.remove('busy'); if (ok) tick('flStepWav', true); if (!back.hidden) sync(); }
+  // "Rendering <stem>…" lights that channel; the last stem's "downloaded" (or one zip's) ends the job.
+  if (toastEl) new MutationObserver(() => {
+    if (!job) return;
+    const text = toastEl.textContent;
+    if (/failed|nothing to export/i.test(text)) { finish(false); return; }
+    const m = text.match(/^Rendering (?:stem \d+ of \d+: )?(.+)…$/);
+    if (m) {
+      const { stems } = song();
+      const i = stems.findIndex((s, k) => k > job.row && s.name === m[1]);
+      if (i >= 0) { for (let k = 0; k < i; k++) job.done.add(k); job.row = i; }
+      job.last = i === stems.length - 1;
+    } else if (/downloaded/i.test(text) && (job.last || /zip/i.test(text))) finish(true);
+    if (!back.hidden) sync();
+  }).observe(toastEl, { childList: true, characterData: true, subtree: true });
+
+  // ----- Opening and closing -----
+  const onSize = () => { build(); if (reduce.matches) draw(0); };
+  new MutationObserver(() => {
+    clearInterval(timer); cancelAnimationFrame(raf);
+    if (back.hidden) { window.removeEventListener('resize', onSize); bits = []; if (back.contains(document.activeElement) || document.activeElement === document.body) byId('flBtn').focus({ preventScroll: true }); return; }
+    window.addEventListener('resize', onSize);
+    sig = ''; marks(); choose(mode, true);
+    timer = setInterval(sync, 250);
+    lastDraw = performance.now();
+    if (!reduce.matches) raf = requestAnimationFrame(frame);
+  }).observe(back, { attributes: true, attributeFilter: ['hidden'] });
+  document.addEventListener('keydown', (e) => {
+    if (back.hidden) return;
+    if (e.key === 'Escape') { byId('flClose').click(); return; }
+    if (e.key !== 'Tab') return;
+    const can = [...box.querySelectorAll('button, input, select')].filter((n) => !n.disabled && n.tabIndex >= 0 && n.offsetParent);
+    const first = can[0], last = can[can.length - 1];
+    if (e.shiftKey ? document.activeElement === first : document.activeElement === last) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+  });
+})();
+
 // ---------- Entrances: stagger new cards, stems and tiles as they appear ----------
 const ENTER = '.stem, .cat, .inst, .genre-chip, .prompt-examples button';
 // The app re-draws lists on every click; only things that are actually new get an entrance.
