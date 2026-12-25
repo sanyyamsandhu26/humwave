@@ -223,6 +223,12 @@ export class DeepSampler {
     g.gain.linearRampToValueAtTime(level, time + (meta.attack ?? 0.002));
     if (mute) g.gain.setTargetAtTime(level * 0.15, time + 0.02, 0.07); // the palm damps the string right away
     const cut = mute ? 1500 + vel * 1200 : z.cut;
+    if (z.fade && !mute) {
+      // This recording starts part-way in (z.offset, past a slow creep): fade in like a bow catching the string.
+      g.gain.cancelScheduledValues(time);
+      g.gain.setValueAtTime(0, time);
+      g.gain.linearRampToValueAtTime(level, time + z.fade);
+    }
     if (cut) {
       // The softest piano layer is the soft recording played through a darker filter, as the library intends.
       const lp = ctx.createBiquadFilter();
