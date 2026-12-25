@@ -4,10 +4,9 @@ import { createSynth } from './synths.js';
 import { createKit } from './drums.js';
 import { createSfx } from './sfx.js';
 import { loadSoundfont } from './soundfont.js';
+import { SoundfontPlayer } from './sustain.js';
 import { loadSampleSet, DeepSampler } from './sampler.js';
 import { retain, release } from './memory.js';
-
-const hz = (m) => window.Tone.Frequency(m, 'midi').toFrequency();
 
 export class Voice {
   constructor(inst, settings, destination) {
@@ -32,14 +31,9 @@ export class Voice {
     } else if (src.type === 'sf') {
       const buffers = await loadSoundfont(src, this.inst.range);
       if (this.disposed) return;
-      const T = window.Tone;
-      const sampler = new T.Sampler({ urls: buffers, release: this.inst.release ?? 0.6, attack: 0.002 });
-      sampler.connect(this.fx.input);
-      this.src = {
-        play: (m, time, dur, vel) => sampler.triggerAttackRelease(hz(m), Math.max(0.05, dur), time, vel),
-        releaseAll: () => sampler.releaseAll(),
-        dispose: () => sampler.dispose(),
-      };
+      const s = new SoundfontPlayer(buffers, { release: this.inst.release ?? 0.6 });
+      s.connect(this.fx.input);
+      this.src = s;
     } else if (src.type === 'synth') {
       const s = createSynth(src.preset);
       s.node.connect(this.fx.input);
