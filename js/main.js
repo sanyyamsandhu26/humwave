@@ -19,6 +19,7 @@ import { wandOptions, fingerprint } from './wand.js';
 import { SECTION_NAMES, songBeats, stemEvents } from './song.js';
 import { composeFromPrompt, describeSpec, PROMPT_EXAMPLES } from './compose.js';
 import { buildMidi, downloadBytes } from './export/midi.js';
+import { buildPack, midiTracks, safeName } from './export/pack.js';
 import { renderStems as renderAudio, encodeWav } from './export/render.js';
 
 const $ = (id) => document.getElementById(id);
@@ -883,23 +884,12 @@ function markSteps() {
 // ---------------- Files and export ----------------
 function exportMidi(stems = state.stems) {
   if (!stems.length) { toast('Nothing to export yet.'); return; }
-  let ch = 0;
-  const tracks = stems.map((s) => {
-    const i = instrumentById(s.instrumentId);
-    const isDrum = i.role === 'drums';
-    const channel = isDrum ? 9 : ch;
-    if (!isDrum) ch = ch === 8 ? 10 : (ch + 1) % 16;
-    const clean = { ...s, sound: { ...s.sound, humanize: 0 }, muted: false, solo: false };
-    const single = stems.length === 1;
-    const notes = single ? stemEvents(clean, state.project, { song: false }) : stemEvents(clean, state.project, { song: true });
-    return { name: `${s.name} - ${s.title}`, channel, program: i.program ?? 0, notes };
-  });
+  const { tracks, skipped } = midiTracks(state.project, stems, { song: stems.length > 1 });
+  if (!tracks.length) { toast('Sound effects have no notes to put in a MIDI file. Export them as WAV instead.'); return; }
   const bytes = buildMidi(tracks, state.project.bpm);
   downloadBytes(bytes, `${safeName(state.project.name)}${stems.length === 1 ? '-' + safeName(stems[0].name) : ''}.mid`, 'audio/midi');
-  toast('MIDI downloaded. Drag it into FL Studio.');
+  toast(`MIDI downloaded. In FL Studio, use File > Import > MIDI file.${skipped.length ? ` Not included (sound effects): ${skipped.map((s) => s.name).join(', ')}.` : ''}`);
 }
-
-const safeName = (s) => (s || 'humwave').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'humwave';
 
 async function exportSongWav() {
   if (!state.stems.length) { toast('Nothing to export yet.'); return; }
@@ -923,8 +913,21 @@ async function exportStemWav(s) {
   } catch (e) { console.error(e); toast('Rendering failed: ' + (e.message || e), true); }
 }
 
-async function exportAllStemWavs() {
-  for (const s of state.stems) await exportStemWav(s);
+// One zip with a WAV per stem, the MIDI file and a read-me (js/export/pack.js).
+async function exportPack() {
+  if (!state.stems.length) { toast('Nothing to export yet.'); return; }
+  if (rt.packing) { toast('Your stems are already being rendered.'); return; }
+  rt.packing = true;
+  try {
+    await player.stop();
+    const pack = await buildPack(state.project, state.stems, {
+      onProgress: (n, total, s) => toast(`Rendering stem ${n} of ${total}: ${s.name}…`, false, 120000),
+    });
+    downloadBytes(pack.blob, pack.filename, 'application/zip');
+    const gone = pack.missing.map((m) => `${m.name} (${m.why})`).join(', ');
+    toast(`Stems downloaded in one zip: ${pack.wavs.length} WAV${pack.wavs.length === 1 ? '' : 's'}, the notes as MIDI and a read-me.${gone ? ` No WAV for ${gone}.` : ''}`, !!gone, gone ? 9000 : 3800);
+  } catch (e) { console.error(e); toast('Rendering failed: ' + (e.message || e), true); }
+  rt.packing = false;
 }
 
 function saveProjectFile() {
@@ -1229,7 +1232,7 @@ function wire() {
     if (act === 'save') saveProjectFile();
     if (act === 'open') $('openFile').click();
     if (act === 'wav') exportSongWav();
-    if (act === 'stemwavs') exportAllStemWavs();
+    if (act === 'stemwavs') exportPack();
     if (act === 'midi') exportMidi();
   };
   $('openFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openProjectFile(f); };
