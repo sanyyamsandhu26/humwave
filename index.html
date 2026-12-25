@@ -240,25 +240,78 @@
     </div>
   </div>
   <div id="flDialog" class="dialog-back" hidden>
-    <div class="dialog" role="dialog" aria-labelledby="flTitle">
-      <h2 id="flTitle">Send to FL Studio</h2>
-      <h3>Option 1: Drag in a MIDI file</h3>
-      <p>Exports every stem as its own MIDI track. Drag the file into FL Studio's Playlist or a Piano Roll, then pick any instrument for each track. Drums use standard drum note numbers, so they line up with FPC.</p>
-      <button id="flMidi" class="btn">⬇ Download MIDI for FL Studio</button>
-      <h3>Option 2: Play live into FL Studio</h3>
-      <ol class="small">
-        <li>Install the free <b>loopMIDI</b> app (by Tobias Erichsen) and create one port.</li>
-        <li>In FL Studio, open Options → MIDI Settings and enable the loopMIDI port as an input.</li>
-        <li>Click Connect below, pick the loopMIDI port and turn on live sending.</li>
-      </ol>
-      <div class="fl-row">
-        <button id="midiConnect" class="btn">Connect</button>
-        <select id="midiOutSel"><option value="">No MIDI outputs yet</option></select>
+    <link rel="stylesheet" href="css/flstudio.css" />
+    <!-- A patch bay (css/flstudio.css, "FL Studio window" in js/fx.js) -->
+    <div class="dialog fl" data-mode="midi" role="dialog" aria-modal="true" aria-labelledby="flTitle">
+      <div class="fl-top">
+        <h2 id="flTitle">Send to FL Studio</h2>
+        <span class="fl-fact"><i class="lamp" aria-hidden="true"></i><b data-fl="bpm">100</b> BPM</span>
+        <span class="fl-fact">Key <b id="flKey">E minor</b></span>
+        <button id="flClose" class="btn fl-close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l5 5 9-11"/></svg>Done</button>
       </div>
-      <label class="check"><input type="checkbox" id="midiLive" /> Send notes live while playing</label>
-      <label class="check"><input type="checkbox" id="midiMute" /> Mute Humwave's own sound (let FL Studio play)</label>
-      <p id="midiMsg" class="muted small"></p>
-      <div class="dialog-actions"><button id="flClose" class="btn">Done</button></div>
+      <div class="fl-scene">
+        <canvas id="flScene" aria-hidden="true"></canvas>
+        <p id="flState" class="fl-state" role="status"></p>
+      </div>
+      <div class="fl-modes" role="tablist" aria-label="How to send your song">
+        <button class="fl-mode m-midi" role="tab" id="flTabMidi" data-mode="midi" aria-controls="flPaneMidi" aria-selected="true">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 5v22M3 27h26" opacity=".4"/><path class="n1" d="M7 9h7" stroke-width="4"/><path class="n2" d="M14 20h6" stroke-width="4"/><path class="n3" d="M22 13h6" stroke-width="4"/></svg>
+          <span><b>Notes (MIDI)</b><small>Change notes and pick FL's sounds</small></span>
+        </button>
+        <button class="fl-mode m-wav" role="tab" id="flTabWav" data-mode="wav" aria-controls="flPaneWav" aria-selected="false">
+          <svg viewBox="0 0 32 32" aria-hidden="true" stroke-width="3"><path class="w" style="--i:0" d="M4 13v6"/><path class="w" style="--i:1" d="M10 9v14"/><path class="w" style="--i:2" d="M16 11v10"/><path class="w" style="--i:3" d="M22 7v18"/><path class="w" style="--i:4" d="M28 13v6"/></svg>
+          <span><b>Sound (WAV)</b><small>Keep the sounds you hear now</small></span>
+        </button>
+        <button class="fl-mode m-live" role="tab" id="flTabLive" data-mode="live" aria-controls="flPaneLive" aria-selected="false">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><g class="p"><path d="M1 16h5M6 10h6v12H6zM12 13h4M12 19h4"/></g><path d="M20 9h5a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-5zM28 16h3"/></svg>
+          <span><b>Live</b><small>FL plays along while Humwave runs</small></span>
+        </button>
+      </div>
+
+      <div class="fl-pane" id="flPaneMidi" role="tabpanel" aria-labelledby="flTabMidi">
+        <ol class="fl-steps">
+          <li><button class="fl-step" id="flStepMidi" tabindex="-1"><span class="no">1<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l5 5 9-11"/></svg></span><span>Download the MIDI file.</span></button></li>
+          <li><button class="fl-step"><span class="no">2<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l5 5 9-11"/></svg></span><span>In FL Studio choose <b>File &gt; Import &gt; MIDI file</b> and pick it.</span></button></li>
+          <li><button class="fl-step"><span class="no">3<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l5 5 9-11"/></svg></span><span>Tick <b>Create one channel per track</b>. Leave <b>Realign events</b> off.</span></button></li>
+          <li><button class="fl-step"><span class="no">4<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l5 5 9-11"/></svg></span><span>Check that the tempo says <b data-fl="bpm">100</b>. If not, type it in.</span></button></li>
+          <li><button class="fl-step"><span class="no">5<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l5 5 9-11"/></svg></span><span>Swap each channel's sound for one you like. For drums, load <b>FPC</b>.</span></button></li>
+        </ol>
+        <div class="fl-side">
+          <button id="flMidi" class="btn fl-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="d" style="--i:0" d="M5 9h3" stroke-width="3"/><path class="d" style="--i:1" d="M11 6h3" stroke-width="3"/><path class="d" style="--i:2" d="M17 10h2" stroke-width="3"/><path d="M3 15v5h18v-5"/></svg>Download MIDI</button>
+          <p>FPC's Empty preset uses the same drum note numbers as Humwave.</p>
+        </div>
+      </div>
+
+      <div class="fl-pane" id="flPaneWav" role="tabpanel" aria-labelledby="flTabWav" hidden>
+        <ol class="fl-steps">
+          <li><button class="fl-step" id="flStepWav" tabindex="-1"><span class="no">1<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l5 5 9-11"/></svg></span><span>Download your stems. If they arrive as a zip, unzip it.</span></button></li>
+          <li><button class="fl-step"><span class="no">2<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l5 5 9-11"/></svg></span><span>Set FL Studio's tempo to <b data-fl="bpm">100</b> first.</span></button></li>
+          <li><button class="fl-step"><span class="no">3<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l5 5 9-11"/></svg></span><span>Drop the WAV files on the <b>Playlist</b>, each on its own track, all starting at bar 1.</span></button></li>
+        </ol>
+        <div class="fl-side">
+          <button id="flWavs" class="btn fl-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="s s1" style="--i:0" d="M4 6h16"/><path class="s s2" style="--i:1" d="M4 12h16"/><path class="s s3" style="--i:2" d="M4 18h16"/></svg>Download stems</button>
+          <p>One WAV per stem. Rendering takes a little while, and playback stops first.</p>
+        </div>
+      </div>
+
+      <div class="fl-pane p-live" id="flPaneLive" role="tabpanel" aria-labelledby="flTabLive" hidden>
+        <ol class="fl-steps">
+          <li><button class="fl-step"><span class="no">1<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l5 5 9-11"/></svg></span><span>Install the free <b>loopMIDI</b> app (by Tobias Erichsen) and create one port.</span></button></li>
+          <li><button class="fl-step"><span class="no">2<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l5 5 9-11"/></svg></span><span>In FL Studio open <b>Options &gt; MIDI Settings</b> and enable that port as an input.</span></button></li>
+          <li><button class="fl-step" id="flStepLink" tabindex="-1"><span class="no">3<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l5 5 9-11"/></svg></span><span>Press Connect here and pick the port.</span></button></li>
+          <li><button class="fl-step" id="flStepSend" tabindex="-1"><span class="no">4<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l5 5 9-11"/></svg></span><span>Turn on Send notes live, then press Play song.</span></button></li>
+        </ol>
+        <div class="fl-side">
+          <button id="midiConnect" class="btn fl-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="prong" d="M1 12h4M5 8h4v8H5zM9 10h4M9 14h4"/><path d="M15 7h4a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-4z"/></svg>Connect</button>
+          <label class="fl-port" id="flPort" hidden>MIDI port
+            <select id="midiOutSel"><option value="">No MIDI outputs yet</option></select>
+          </label>
+          <p id="midiMsg"></p>
+          <label class="fl-sw"><input type="checkbox" id="midiLive" /> Send notes live while playing</label>
+          <label class="fl-sw"><input type="checkbox" id="midiMute" /> Mute Humwave, let FL Studio play</label>
+          <button id="flPlay" class="btn fl-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="tri" d="M7 4.5v15l12-7.5z"/><path class="sq" d="M6 6h12v12H6z"/></svg><span id="flPlayTxt">Play song</span></button>
+        </div>
+      </div>
     </div>
   </div>
 
