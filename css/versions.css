@@ -1,0 +1,112 @@
+/* ===================== Versions: a time machine for your song =====================
+   A window onto each version (#verView, drawn by fx.js), a scrubber to travel through them, and rows
+   with a picture of the real song or recording. Only transform and opacity move. */
+.dialog.versions { width: min(1000px, 94vw); padding: 20px 22px 16px; background: radial-gradient(700px 260px at 50% 0, #1c1a3d 0, transparent 70%), #0d101a; }
+.versions, .versions .ver-list { scrollbar-width: thin; scrollbar-color: #4a4f70 transparent; }
+.ver-head { position: sticky; top: -20px; z-index: 3; display: flex; align-items: center; justify-content: space-between; margin: -20px -22px 4px; padding: 14px 22px 10px; background: #141530; }
+.versions h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.ver-close { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
+.ver-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.ver-close path { transform-origin: 12px 12px; transition: transform .35s var(--spring); }
+/* The cross folds flat into one line, like a lid shutting */
+.ver-close:hover .x1 { transform: rotate(-45deg); }
+.ver-close:hover .x2 { transform: rotate(45deg); }
+.versions h3 { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; }
+.versions > p, .versions .ver-intro { margin: 0 0 12px; color: #aeb4cf; font-size: 13px; }
+
+/* The window */
+.ver-portal { --vc: var(--cyan); position: relative; border: 1px solid color-mix(in srgb, var(--vc) 40%, var(--line2)); border-radius: 14px; background: #06080f; overflow: hidden; transition: border-color .3s; }
+.ver-portal.past { --vc: var(--violet); }
+#verView { display: block; width: 100%; height: 190px; }
+.ver-cap { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line); min-height: 64px; }
+.ver-cap-text { flex: 1; min-width: 0; }
+.ver-cap b { display: block; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ver-diff { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.ver-diff span { font-size: 12px; line-height: 1.3; padding: 2px 8px; border-radius: 9px; background: #1a2032; color: #c7cbe0; }
+.ver-diff .add { background: #0f3324; color: #7df5bb; }
+.ver-diff .cut { background: #3a1626; color: #ff9dbd; }
+.ver-diff .chg { background: #372712; color: #ffcb8c; }
+.ver-go { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; border-color: var(--violet); color: #e6d8ff; background: var(--violet-dim); }
+.ver-go svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ver-go .hand { transform-origin: 12px 12px; }
+.ver-go:hover { border-color: #fff; }
+.ver-go:hover .hand { animation: ver-rewind .9s linear infinite; }
+.ver-go:hover .loop { transform-origin: 12px 12px; animation: ver-rewind 2.7s linear infinite; }
+@keyframes ver-rewind { to { transform: rotate(-360deg); } }
+
+/* The scrubber: one mark per version, oldest on the left, your song now on the right */
+.ver-travel { position: relative; height: 44px; margin: 6px 2px 0; }
+.ver-marks { position: absolute; left: 11px; right: 11px; top: 21px; height: 2px; background: linear-gradient(90deg, #2a2f45, var(--violet) 70%, var(--cyan)); border-radius: 2px; }
+.ver-marks i { position: absolute; top: -3px; width: 2px; height: 8px; margin-left: -1px; border-radius: 2px; background: #6a7191; transition: transform .25s var(--spring); }
+.ver-marks i.named { width: 8px; margin-left: -4px; background: #ffd95c; transform: rotate(45deg); border-radius: 1px; }
+.ver-marks i.at { transform: scaleY(2.6); background: #fff; }
+.ver-marks i.named.at { transform: rotate(45deg) scale(1.7); }
+#verScrub { position: absolute; inset: 0; width: 100%; height: 44px; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: ew-resize; touch-action: pan-y; }
+#verScrub::-webkit-slider-runnable-track { height: 44px; background: none; }
+#verScrub::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: 11px; border-radius: 50%; border: 2px solid #fff; background: radial-gradient(circle, #fff 0 18%, var(--violet) 24%, #2a1f45 70%); box-shadow: 0 0 14px rgba(185, 140, 255, .8); }
+#verScrub::-moz-range-track { background: none; }
+#verScrub::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #fff; background: var(--violet); }
+#verScrub:focus-visible { outline: 2px solid var(--cyan); outline-offset: -4px; border-radius: 12px; }
+.ver-ends { display: flex; justify-content: space-between; font-size: 12px; color: #aeb4cf; margin: -4px 4px 0; }
+
+/* Save: the star spins up; a newly saved row lands with a gold flash */
+.ver-save { margin: 14px 0 0; }
+#versionSave { display: inline-flex; align-items: center; gap: 6px; }
+#versionSave .star { display: inline-block; color: #ffd95c; transition: transform .6s var(--spring); }
+#versionSave:hover .star { transform: rotate(144deg) scale(1.35); }
+#versionSave:active .star { transform: rotate(288deg) scale(.7); }
+
+/* Lists */
+.ver-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 18px; }
+.ver-list { max-height: 228px; }
+.ver-list > p { margin: 4px 0; font-size: 13px; }
+.ver-day { font-size: 12px; font-weight: 600; color: #aeb4cf; margin: 6px 2px 0; }
+.ver { padding: 7px 9px; min-height: 52px; position: relative; flex: none; }
+.ver:hover { transform: none; }
+#versionList .ver-main { cursor: pointer; }
+.ver.at { border-color: var(--violet); background: #1a1730; }
+.ver.at::before { content: ''; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: var(--violet); animation: ver-arrive .3s var(--spring); }
+@keyframes ver-arrive { from { transform: scaleY(0); } }
+.ver-meta { font-size: 12px; color: #9ea4bf; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ver-thumb { flex: none; width: 74px; height: 36px; border-radius: 7px; background: #06080f; }
+.ver.fresh { animation: ver-land .8s cubic-bezier(.2, .9, .3, 1); }
+@keyframes ver-land { 0% { transform: translateY(-26px) scale(1.05); opacity: 0; } 45% { transform: none; opacity: 1; outline: 2px solid #ffd95c; outline-offset: 0; } 100% { outline: 2px solid transparent; outline-offset: 7px; } }
+/* A deleted row falls out of the timeline */
+.ver-ghost { position: fixed; margin: 0; pointer-events: none; transform-origin: 0 100%; animation: ver-fall .5s cubic-bezier(.5, 0, 1, .6) forwards; }
+@keyframes ver-fall { 25% { transform: rotate(4deg); } 100% { transform: translateY(90px) rotate(14deg); opacity: 0; } }
+
+/* Recordings: the real waveform, with a light that runs through it while you listen */
+.ver-wave { position: relative; flex: none; width: 96px; height: 36px; border-radius: 7px; background: #06080f; overflow: hidden; }
+.ver-wave canvas { display: block; width: 100%; height: 100%; }
+.ver-wave::after { content: ''; position: absolute; inset: 0; opacity: 0; transform: translateX(-100%); border-right: 2px solid #fff; background: linear-gradient(90deg, transparent 20%, rgba(94, 242, 255, .4)); }
+.ver.listening { border-color: var(--cyan); }
+.ver.listening .ver-wave::after { opacity: 1; animation: ver-listen var(--len, 2s) linear both; }
+@keyframes ver-listen { to { transform: none; } }
+#takeList .tog { width: 30px; height: 30px; }
+#takeList .tog:nth-of-type(2):hover { transform: rotate(-180deg); }
+#takeList .tog:nth-of-type(3):hover { animation: ver-drop .7s ease-in-out infinite; }
+@keyframes ver-drop { 50% { transform: translateY(4px); } }
+
+/* Going back: rings rush outward from the window */
+.ver-warp { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 2px solid var(--violet); animation: ver-warp .75s cubic-bezier(.5, 0, .9, .5) both; }
+@keyframes ver-warp { 0% { transform: scale(.1); opacity: 0; } 30% { opacity: 1; } 100% { transform: scale(14); opacity: 0; } }
+
+@media (max-width: 760px) {
+  .dialog.versions { width: 96vw; padding: 14px 12px; }
+  .ver-head { top: -14px; margin: -14px -12px 4px; padding: 10px 12px; }
+  #verView { height: 150px; }
+  .ver-cap { flex-wrap: wrap; }
+  .ver-cap-text { flex: 1 1 100%; }
+  .ver-go { width: 100%; justify-content: center; }
+  .ver-save { flex-wrap: wrap; }
+  .ver-save .search { flex: 1 1 100%; font-size: 16px; }
+  #versionSave { width: 100%; justify-content: center; min-height: 40px; }
+  .ver-cols { grid-template-columns: minmax(0, 1fr); }
+  .ver-list { max-height: 400px; }
+  .ver-thumb { width: 56px; }
+  .ver-wave { width: 64px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .versions *, .versions *::before, .versions *::after { animation: none !important; transition: none !important; }
+  .ver.listening .ver-wave::after { transform: none; border: 0; opacity: .5; }
+}
