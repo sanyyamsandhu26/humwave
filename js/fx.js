@@ -103,6 +103,303 @@ function fxLayer() {
   return layer;
 }
 
+// Only the Versions window (below) uses these two.
+import * as tmHistory from './history.js';
+import * as tmTheory from './theory.js';
+
+// ---------- Versions window: travel back through your song ----------
+// main.js still lists, restores and deletes. This draws what is inside each version and recording, adds the
+// scrubber and the big window, and says what going back would change. Every action presses main.js's own button.
+(function timeMachine() {
+  const byId = (id) => document.getElementById(id);
+  const dialog = byId('versionsDialog'), list = byId('versionList'), takes = byId('takeList');
+  const view = byId('verView'), scrub = byId('verScrub'), marks = byId('verMarks'), go = byId('verGo');
+  if (!dialog || !list || !takes || !view || !scrub) return;
+  const portal = view.closest('.ver-portal');
+  let stops = [];      // oldest first: { v, row }; the scrubber's last step is the song as it is now
+  let at = 0, shown = null, raf = 0, run = 0, retries = 0;
+  let known = null;    // version ids already seen in this visit to the window, to spot a new one
+  let wanted = null;   // id to stay on when the list is drawn again
+  let listenTimer = 0;
+  const SAME = 'Same as your song now';
+
+  const songNow = () => { const s = window.humwave && window.humwave.state; return s ? { project: s.project, stems: s.stems } : { project: { sections: [], sectionBars: 4 }, stems: [] }; };
+  const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+
+  // Draws a song as lanes (stems) by columns (sections) with its real notes. Always on a detached canvas:
+  // writing text on one that is in the page restyles the whole page.
+  function drawSong(w, h, song, labels) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(w * dpr)); cv.height = Math.max(1, Math.round(h * dpr));
+    const c = cv.getContext('2d');
+    c.scale(dpr, dpr);
+    const { stems } = song, secs = song.project.sections || [];
+    const left = labels ? (w < 500 ? 78 : 132) : 3, top = labels ? 24 : 3, pad = labels ? 10 : 3;
+    const colW = (w - left - pad) / Math.max(1, secs.length);
+    c.textBaseline = 'middle';
+    if (labels) {
+      c.font = '600 12px "Segoe UI", system-ui, sans-serif'; c.fillStyle = '#aeb4cf';
+      secs.forEach((s, i) => c.fillText(s, left + i * colW + 4, 13, colW - 6));
+    }
+    if (!stems.length) {
+      if (labels) { c.textAlign = 'center'; c.font = '14px "Segoe UI", system-ui, sans-serif'; c.fillStyle = '#aeb4cf'; c.fillText('No stems in your song yet', w / 2, h / 2 + 8); }
+      return cv;
+    }
+    const laneH = Math.min(labels ? 38 : 14, (h - top - pad) / stems.length);
+    const y0 = top + (h - top - pad - laneH * stems.length) / 2;
+    const beats = song.project.sectionBars * 4;
+    stems.forEach((s, row) => {
+      const y = y0 + row * laneH, ih = Math.max(1, laneH - (labels ? 4 : 1));
+      const notes = (s.phrase && s.phrase.notes) || [];
+      const loop = Math.max(1, (s.phrase && s.phrase.bars) || 1) * 4;
+      const pitches = notes.map((n) => n.m);
+      const lo = Math.min(...pitches), span = Math.max(1, Math.max(...pitches) - lo);
+      const nh = Math.max(1, Math.min(3, ih / 5));
+      const dim = s.muted ? 0.3 : 1;
+      if (labels && laneH >= 9) {
+        c.globalAlpha = dim; c.fillStyle = s.color;
+        c.font = `${Math.min(12, Math.floor(laneH))}px "Segoe UI", system-ui, sans-serif`;
+        c.fillText(s.name, 10, y + ih / 2, left - 18);
+      }
+      secs.forEach((_, i) => {
+        const on = s.sections[i], x = left + i * colW, cw = Math.max(1, colW - (labels ? 4 : 1));
+        c.fillStyle = on ? s.color : '#ffffff';
+        c.globalAlpha = on ? 0.16 * dim : 0.03;
+        c.fillRect(x, y, cw, ih);
+        if (!on) return;
+        c.globalAlpha = dim;
+        for (let off = 0; off < beats; off += loop) {
+          for (const n of notes) {
+            const t = n.t + off;
+            if (t >= beats) continue;
+            const len = Math.min(n.d, beats - t);
+            c.fillRect(x + (t / beats) * cw, y + 1 + (1 - (n.m - lo) / span) * Math.max(0, ih - nh - 2), Math.max(1, (len / beats) * cw - 0.5), nh);
+          }
+        }
+      });
+    });
+    return cv;
+  }
+  function paint(cv, pic) { cv.width = pic.width; cv.height = pic.height; cv.getContext('2d').drawImage(pic, 0, 0); }
+
+  // Travelling: the old picture rushes past and the new one arrives from the other side of time.
+  function show(song, dir) {
+    cancelAnimationFrame(raf);
+    const w = view.clientWidth, h = view.clientHeight;
+    if (!w) return;
+    const next = drawSong(w, h, song, true), prev = shown;
+    shown = next;
+    if (!prev || !dir || reduce.matches || prev.width !== next.width || prev.height !== next.height) { paint(view, next); return; }
+    const c = view.getContext('2d'), W = next.width, H = next.height;
+    view.width = W; view.height = H;
+    const t0 = performance.now(), D = 340;
+    const layer2 = (pic, scale, alpha) => {
+      if (alpha <= 0) return;
+      c.globalAlpha = alpha;
+      c.drawImage(pic, (W - W * scale) / 2, (H - H * scale) / 2, W * scale, H * scale);
+    };
+    const step = (now) => {
+      const p = Math.min(1, Math.max(0, (now - t0) / D)), e = 1 - (1 - p) ** 3;
+      c.globalAlpha = 1; c.clearRect(0, 0, W, H);
+      // Back in time you fall inward, so the old picture grows past you; forward is the reverse.
+      layer2(prev, dir < 0 ? 1 + e * 0.6 : 1 - e * 0.35, 1 - p * 1.6);
+      layer2(next, dir < 0 ? 0.65 + e * 0.35 : 1.6 - e * 0.6, e);
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+  }
+
+  // What would change if you went back to this version?
+  function changes(old, now) {
+    const out = [], names = (a) => (a.length > 3 ? `${a.length} stems` : a.map((s) => s.name).join(', '));
+    const had = new Map(old.stems.map((s) => [s.id, s])), has = new Map(now.stems.map((s) => [s.id, s]));
+    const back = old.stems.filter((s) => !has.has(s.id)), lose = now.stems.filter((s) => !had.has(s.id));
+    if (back.length) out.push(['add', `Brings back ${names(back)}`]);
+    if (lose.length) out.push(['cut', `Removes ${names(lose)}`]);
+    const p = old.project, q = now.project;
+    if (p.bpm !== q.bpm) out.push(['chg', `Tempo ${q.bpm} → ${p.bpm} BPM`]);
+    const key = (x) => `${tmTheory.NOTE_NAMES[x.key]} ${(tmTheory.SCALE_LABELS[x.scale] || x.scale || '').toLowerCase()}`;
+    if (p.key !== q.key || p.scale !== q.scale) out.push(['chg', `Key ${key(q)} → ${key(p)}`]);
+    const differ = (a, b, f) => JSON.stringify(a[f]) !== JSON.stringify(b[f]);
+    const edited = old.stems.filter((s) => has.has(s.id) && ['phrase', 'sound', 'sections', 'muted', 'solo'].some((f) => differ(s, has.get(s.id), f)));
+    if (edited.length) out.push(['chg', `Changes ${names(edited)}`]);
+    if (p.sectionBars !== q.sectionBars || differ(p, q, 'sections')) out.push(['chg', 'Different song sections']);
+    if (p.name !== q.name) out.push(['', `Named "${p.name}"`]);
+    if (!out.length) out.push(['', JSON.stringify(old) === JSON.stringify(now) ? SAME : 'Almost the same as your song now']);
+    return out;
+  }
+
+  function travel(i, animate = true) {
+    const to = Math.max(0, Math.min(stops.length, i));
+    const dir = animate ? Math.sign(to - at) : 0;
+    if (animate && !dir) return;
+    at = to;
+    scrub.value = String(to);
+    const stop = stops[to], now = songNow();
+    wanted = stop ? stop.v.id : null;
+    stops.forEach((s, k) => { s.row.classList.toggle('at', k === to); marks.children[k].classList.toggle('at', k === to); });
+    portal.classList.toggle('past', !!stop);
+    const when = stop ? tmHistory.timeAgo(stop.v.time) : '';
+    byId('verName').textContent = stop ? `${stop.v.label} · ${when}` : 'Your song now';
+    scrub.setAttribute('aria-valuetext', stop ? `${stop.v.label}, ${when}` : 'Your song now');
+    const lines = stop ? changes(stop.v.song, now) : [['', stops.length ? 'Drag the slider left to travel back' : 'Your first version will appear on this line']];
+    go.hidden = !stop || lines[0][1] === SAME; // nothing to go back to
+    byId('verDiff').replaceChildren(...lines.map(([k, t]) => node('span', k, t)));
+    show(stop ? stop.v.song : now, dir);
+  }
+
+  const dayName = (t) => {
+    const mid = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const days = Math.round((mid(new Date()) - mid(new Date(t))) / 864e5);
+    return days < 1 ? 'Today' : days === 1 ? 'Yesterday' : new Date(t).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+  };
+
+  // main.js has just drawn the rows, newest first: pair each with its stored version and dress it.
+  async function dressVersions() {
+    if (list.querySelector('[data-dressed]')) return; // our own additions
+    const mine = ++run, rows = [...list.querySelectorAll('.ver')];
+    let all = [];
+    if (rows.length) { try { all = await tmHistory.listVersions(); } catch (e) { return; } }
+    if (mine !== run || rows.some((r) => !r.isConnected)) return;
+    const same = all.length === rows.length && rows.every((r, i) => r.querySelector('.ver-label').textContent.endsWith(all[i].label));
+    if (!same) {
+      // An autosave landed in between: ask main.js to draw the list again rather than show the wrong picture.
+      if (retries++ < 3 && !dialog.hidden) byId('versionsBtn').click();
+      return;
+    }
+    retries = 0;
+    let day = '';
+    rows.forEach((row, i) => {
+      const v = all[i], d = dayName(v.time);
+      row.dataset.dressed = '1';
+      if (d !== day) { day = d; const h = node('div', 'ver-day', d); row.before(h); }
+      const cv = node('canvas', 'ver-thumb');
+      cv.setAttribute('aria-hidden', 'true');
+      paint(cv, drawSong(74, 36, v.song, false));
+      row.prepend(cv);
+      if (known && !known.has(v.id)) row.classList.add('fresh');
+    });
+    const added = known && all.find((v) => !known.has(v.id));
+    if (added) { wanted = added.id; list.scrollTop = 0; } // just saved: go and look at it
+    known = new Set(all.map((v) => v.id));
+    stops = all.map((v, i) => ({ v, row: rows[i] })).reverse();
+    marks.replaceChildren(...stops.map((s, i) => {
+      const m = node('i', s.v.starred ? 'named' : '');
+      m.style.left = `${(i / stops.length) * 100}%`;
+      return m;
+    }));
+    scrub.max = String(stops.length);
+    scrub.disabled = !stops.length;
+    byId('verOldest').textContent = stops.length ? tmHistory.timeAgo(stops[0].v.time) : '';
+    const keep = stops.findIndex((s) => s.v.id === wanted);
+    travel(keep < 0 ? stops.length : keep, false);
+  }
+
+  async function dressTakes() {
+    const rows = [...takes.querySelectorAll('.ver:not([data-dressed])')];
+    if (!rows.length) return;
+    let all;
+    try { all = await tmHistory.listTakes(); } catch (e) { return; }
+    if (all.length !== rows.length) return; // a take was just added; its row comes with the next drawing
+    rows.forEach((row, i) => {
+      if (!row.isConnected || row.dataset.dressed) return;
+      const t = all[i], pcm = new Int16Array(t.pcm);
+      row.dataset.dressed = '1';
+      row.style.setProperty('--len', `${(t.length / t.sr).toFixed(2)}s`);
+      const box = node('div', 'ver-wave'), cv = node('canvas');
+      box.setAttribute('aria-hidden', 'true');
+      cv.width = 192; cv.height = 72;
+      const c = cv.getContext('2d'), N = 48, size = Math.max(1, Math.floor(pcm.length / N));
+      const peaks = Array.from({ length: N }, (_, k) => {
+        let m = 0;
+        for (let j = k * size, end = Math.min(pcm.length, j + size), hop = Math.max(1, size >> 7); j < end; j += hop) m = Math.max(m, Math.abs(pcm[j]));
+        return m;
+      });
+      const top = Math.max(1, ...peaks);
+      c.fillStyle = t.kind === 'beats' ? '#ff4f8b' : '#5ef2ff';
+      peaks.forEach((p, k) => { const bh = Math.max(3, (p / top) * 60); c.fillRect(k * 4, 36 - bh / 2, 2.6, bh); });
+      box.append(cv);
+      row.prepend(box);
+      row.dataset.ms = String((t.length / t.sr) * 1000);
+      // main.js writes these as bare symbols; give screen readers words.
+      row.querySelectorAll('.tog').forEach((b, k) => b.setAttribute('aria-label', ['Listen', 'Use this take again', 'Download as WAV'][k]));
+    });
+  }
+  function stopListening() {
+    clearTimeout(listenTimer);
+    takes.querySelectorAll('.listening').forEach((r) => r.classList.remove('listening'));
+  }
+
+  new MutationObserver(dressVersions).observe(list, { childList: true });
+  new MutationObserver(dressTakes).observe(takes, { childList: true });
+  scrub.addEventListener('input', () => {
+    travel(+scrub.value);
+    // Scroll the list only, never the whole window: the picture has to stay in view.
+    const row = stops[at] && stops[at].row;
+    if (row && list.scrollHeight > list.clientHeight + 1) list.scrollTop = row.offsetTop - list.offsetTop - (list.clientHeight - row.offsetHeight) / 2;
+  });
+  list.addEventListener('click', (e) => {
+    const row = e.target.closest('.ver');
+    const i = stops.findIndex((s) => s.row === row);
+    if (i >= 0 && !e.target.closest('button')) travel(i);
+  });
+  // Capture: main.js removes the row (or closes the window) as soon as its own handler runs.
+  list.addEventListener('click', (e) => {
+    const b = e.target.closest('button'), row = b && b.closest('.ver');
+    if (!row || reduce.matches) return;
+    const L = fxLayer();
+    if (b.classList.contains('tog')) {
+      const r = row.getBoundingClientRect(), g = row.cloneNode(true);
+      const from = row.querySelector('.ver-thumb'), to = g.querySelector('.ver-thumb');
+      if (from && to) to.getContext('2d').drawImage(from, 0, 0);
+      g.classList.add('ver-ghost');
+      g.style.cssText += `;left:${r.left}px;top:${r.top}px;width:${r.width}px`;
+      L.append(g);
+      setTimeout(() => g.remove(), 600);
+    } else {
+      const r = view.getBoundingClientRect();
+      for (let k = 0; k < 4; k++) {
+        const w = node('span', 'ver-warp');
+        w.style.cssText = `left:${r.left + r.width / 2}px;top:${r.top + r.height / 2}px;animation-delay:${k * 90}ms`;
+        L.append(w);
+        setTimeout(() => w.remove(), 1200);
+      }
+    }
+  }, true);
+  go.addEventListener('click', () => { const s = stops[at]; if (s) s.row.querySelector('button.btn').click(); });
+  takes.addEventListener('click', (e) => {
+    const b = e.target.closest('.tog'), row = b && b.closest('.ver');
+    if (!row || b !== row.querySelector('.tog')) return; // the first button is Listen
+    stopListening();
+    void row.offsetWidth;
+    row.classList.add('listening');
+    listenTimer = setTimeout(stopListening, +row.dataset.ms || 0);
+  });
+  dialog.addEventListener('animationend', (e) => { if (e.animationName === 'ver-land') e.target.classList.remove('fresh'); });
+
+  // Opening always starts at "now"; Esc closes and hands the keyboard back to the button that opened it.
+  let open = !dialog.hidden;
+  new MutationObserver(() => {
+    if (open === !dialog.hidden) return;
+    open = !dialog.hidden;
+    if (!open) { cancelAnimationFrame(raf); stopListening(); return; }
+    known = null; wanted = null; shown = null; retries = 0;
+    dialog.firstElementChild.scrollTop = 0; list.scrollTop = 0;
+    travel(stops.length, false);
+    scrub.focus({ preventScroll: true });
+  }).observe(dialog, { attributes: true, attributeFilter: ['hidden'] });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || dialog.hidden) return;
+    byId('versionsClose').click();
+    byId('versionsBtn').focus();
+  });
+  // Redraw when the picture gets a new size (window resized, phone turned).
+  new ResizeObserver(() => {
+    if (shown && view.clientWidth && Math.abs(shown.width - view.clientWidth * Math.min(2, window.devicePixelRatio || 1)) > 1) travel(at, false);
+  }).observe(view);
+})();
+
 export function splash(x, y, colour = PALETTE[0], big = false) {
   if (reduce.matches) return;
   const L = fxLayer();
