@@ -533,17 +533,6 @@ body::after {
 .logo:hover { letter-spacing: 8px; text-shadow: none; animation-duration: 2s; }
 @keyframes logo-flow { to { background-position: -250% 0; } }
 
-/* Header equaliser: seven bars that dance with the music and rest as a gentle wave when quiet. */
-.live-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 18px; width: 34px; }
-.live-eq i { flex: 1; border-radius: 2px; background: linear-gradient(to top, #5ef2ff, #b98cff 60%, #ff4f8b);
-  height: calc(14% + var(--b, 0) * 86%); box-shadow: 0 0 6px rgba(94, 242, 255, .5); transition: height .06s linear; }
-.live-eq i:nth-child(1) { --b: var(--b0); } .live-eq i:nth-child(2) { --b: var(--b1); } .live-eq i:nth-child(3) { --b: var(--b2); }
-.live-eq i:nth-child(4) { --b: var(--b3); } .live-eq i:nth-child(5) { --b: var(--b4); } .live-eq i:nth-child(6) { --b: var(--b5); } .live-eq i:nth-child(7) { --b: var(--b6); }
-html:not(.is-playing) .live-eq i { animation: eq-idle 2.4s ease-in-out infinite; }
-html:not(.is-playing) .live-eq i:nth-child(n) { animation-delay: calc(var(--i, 0) * -.3s); }
-.live-eq i:nth-child(2) { --i: 1; } .live-eq i:nth-child(3) { --i: 2; } .live-eq i:nth-child(4) { --i: 3; } .live-eq i:nth-child(5) { --i: 4; } .live-eq i:nth-child(6) { --i: 5; } .live-eq i:nth-child(7) { --i: 6; }
-@keyframes eq-idle { 0%, 100% { height: 18%; opacity: .55; } 50% { height: 48%; opacity: .9; } }
-
 /* Glass panels with a slow-turning neon edge; the edge glows with the music while it plays. */
 .panel { background: linear-gradient(160deg, rgba(24, 30, 48, .78), rgba(12, 14, 24, .72)); border-color: rgba(120, 130, 170, .16);
   box-shadow: 0 20px 50px -30px rgba(0, 0, 0, .9), inset 0 1px 0 rgba(255, 255, 255, .05), 0 0 calc(var(--lvl) * 36px) rgba(94, 242, 255, calc(var(--lvl) * .18)); }
@@ -565,7 +554,7 @@ html:not(.is-playing) .live-eq i:nth-child(n) { animation-delay: calc(var(--i, 0
 .step-pill.done, .step-pill.active { background: linear-gradient(90deg, rgba(94, 242, 255, .18), rgba(185, 140, 255, .18)); border-color: rgba(94, 242, 255, .6); box-shadow: 0 0 14px rgba(94, 242, 255, .25); }
 
 @media (prefers-reduced-motion: reduce) {
-  body::before, body::after, .logo, .live-eq i, .panel::before, .num { animation: none !important; }
+  body::before, body::after, .logo, .panel::before, .num { animation: none !important; }
 }
 
 /* ---------- Record orb ----------

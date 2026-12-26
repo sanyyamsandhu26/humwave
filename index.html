@@ -4,6 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Humwave</title>
+  <link rel="stylesheet" href="css/brand.css" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
   <meta name="theme-color" content="#07080d" />
   <meta name="description" content="Hum an idea, get a song: a music sketchpad." />
   <link rel="manifest" href="manifest.webmanifest" />
@@ -21,8 +23,10 @@
 
   <header class="topbar">
     <div class="brand">
+      <button id="brandMark" class="brand-mark" type="button" title="Back to the top" aria-label="Back to the top">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><rect class="bar b1" x="15.5" y="16" width="6" height="16" rx="3"/><rect class="bar b2" x="25.5" y="9" width="6" height="30" rx="3"/><rect class="bar b3" x="35.5" y="18" width="6" height="12" rx="3"/><circle class="ping" cx="8" cy="24" r="4"/><g class="hop-x"><g class="hop-y"><circle class="note" cx="8" cy="24" r="4"/></g></g></svg>
+      </button>
       <span class="logo" aria-label="Humwave">HUM<b>WAVE</b></span>
-      <span class="live-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
       <input id="projectName" class="project-name" value="Untitled beat" aria-label="Project name" />
     </div>
     <nav class="steps" id="steps" aria-label="Steps">
