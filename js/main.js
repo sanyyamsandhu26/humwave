@@ -17,6 +17,7 @@ import { detectMelody } from './capture/pitch.js';
 import { detectBeats } from './capture/beats.js';
 import { wandOptions, fingerprint } from './wand.js';
 import { SECTION_NAMES, songBeats, stemEvents } from './song.js';
+import { cleanSong } from './project.js';
 import { composeFromPrompt, describeSpec, PROMPT_EXAMPLES } from './compose.js';
 import { buildMidi, downloadBytes } from './export/midi.js';
 import { renderStems as renderAudio, encodeWav } from './export/render.js';
@@ -52,13 +53,28 @@ function defaultState() {
     recBars: 2, metronome: true, playAlong: true, withSong: true, stems: [], viz: 'bars', bigViz: false,
   };
 }
+let damagedSave = ''; // told to the user once the page is up
 function loadState() {
-  try {
-    const s = JSON.parse(localStorage.getItem(STORE));
-    if (s && s.project && Array.isArray(s.stems)) return { ...defaultState(), ...s };
-  } catch (e) { /* fresh start */ }
-  return null;
+  let text = null;
+  try { text = localStorage.getItem(STORE); } catch (e) { /* storage blocked: fresh start */ }
+  if (!text) return null;
+  let s = null;
+  let song = null;
+  const base = defaultState();
+  try { s = JSON.parse(text); song = cleanSong(s, base.project); } catch (e) { /* unreadable, handled below */ }
+  if (!song || song.dropped) {
+    // The next save writes over the damaged copy, so keep it aside.
+    try { localStorage.setItem(`${STORE}.damaged`, text); } catch (e) { /* no room */ }
+    damagedSave = song ? `${stemCount(song.dropped)} in your saved song ${song.dropped === 1 ? 'was' : 'were'} damaged and left out.` : 'Your saved song was damaged and could not be opened.';
+  }
+  if (!song) return null;
+  const st = { ...base, ...s, project: song.project, stems: song.stems };
+  if (!CATEGORIES.some((c) => c.id === st.category)) st.category = instrumentById(st.instrumentId).cat;
+  if (!st.overrides || typeof st.overrides !== 'object') st.overrides = {};
+  if (typeof st.describe !== 'string') st.describe = '';
+  return st;
 }
+function stemCount(n) { return `${n} stem${n === 1 ? '' : 's'}`; }
 const state = loadState() || defaultState();
 const rt = { source: null, sourceKind: null, sourceSamples: null, sourceSr: 44100, options: [], seed: 1, playingOpt: -1, rec: 'idle', openStem: null, playingStem: null, sourceId: 0, wandKey: null, wandHistory: [], wandRound: 0 };
 let saveTimer;
@@ -144,8 +160,10 @@ async function renderVersions() {
 async function restoreVersion(id) {
   const v = await getVersion(id);
   if (!v) return;
+  const song = cleanSong(v.song, defaultState().project);
+  if (!song) { toast('That version is damaged, so it was not restored. Your song is unchanged.', true); return; }
   await versionBefore('Before restoring a version');
-  applySong(JSON.parse(JSON.stringify(v.song)));
+  applySong({ project: song.project, stems: song.stems });
   flushSave();
   $('versionsDialog').hidden = true;
   toast(`Restored "${v.label}" from ${timeAgo(v.time)}. Ctrl+Z takes you back.`);
@@ -935,16 +953,18 @@ function saveProjectFile() {
 
 async function openProjectFile(file) {
   try {
-    const data = JSON.parse(await file.text());
-    if (!data.project || !Array.isArray(data.stems)) throw new Error('not a Humwave project');
+    // Check it before touching the open song, so a bad file changes nothing.
+    const data = cleanSong(JSON.parse(await file.text()), defaultState().project);
+    if (!data) throw new Error('not a Humwave project');
     await versionBefore("Before opening a project file");
     await player.stop();
-    state.project = { ...defaultState().project, ...data.project };
+    state.project = data.project;
     state.stems = data.stems;
     state.genreId = state.project.genreId || state.genreId;
     save(); renderAll();
-    toast(`Opened "${state.project.name}".`);
-  } catch (e) { toast('That file isn\'t a Humwave project.', true); }
+    const left = data.dropped ? ` ${stemCount(data.dropped)} in the file ${data.dropped === 1 ? 'was' : 'were'} damaged and left out.` : '';
+    toast(`Opened "${state.project.name}".${left}`, false, left ? 7000 : 3800);
+  } catch (e) { toast('That file isn\'t a Humwave project, or it is damaged. Your song is unchanged.', true); }
 }
 
 async function newProject() {
@@ -1281,6 +1301,7 @@ wire();
 renderAll();
 initVersions();
 renderHistoryUi();
+if (damagedSave) toast(`${damagedSave} Look in Versions for an earlier copy.`, true, 9000);
 preload(inst());
 requestAnimationFrame(vizLoop);
 
