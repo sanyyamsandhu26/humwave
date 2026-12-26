@@ -1,0 +1,187 @@
+/* ===================== Signal: the app talks back =====================
+   Every message main.js writes into #toast is shown here as a glass capsule with a lens on its left. The lens
+   holds a small picture whose motion says what happened (js/fx.js, "Signal", picks it from the words):
+
+   kept    a sheet drops onto the stack          gone    the bin's lid jumps, the paper falls in
+   undo    the tape reel spins backwards         redo    it spins forwards
+   export  an arrow lands in the tray            saved   a star is stamped
+   back    a clock's hands run back              fresh   a blank page unfolds
+   built   four blocks stack up                  render  a playhead prints a waveform (or lights one cell per stem)
+   load    three samples orbit into the core     rec     a tally light with two sound rings
+   mic     the slash draws across a microphone   wake    a speaker's waves knock, unheard
+   offline the plug pulls out of its socket      error   a crack runs through the lens
+   hint    a bulb flickers on                    info    one calm sonar ping
+
+   Audio comes first: only transform, opacity and stroke offsets move, nothing blurs, and only messages about work
+   still going on (render, load, rec) loop. */
+
+.sig-on #toast { display: none !important; } /* still written by main.js, now only read */
+
+.signal {
+  --c: var(--cyan); --life: 4s;
+  position: fixed; left: 50%; bottom: max(22px, env(safe-area-inset-bottom)); z-index: 60;
+  display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(620px, calc(100vw - 24px)); min-height: 60px;
+  padding: 8px 10px 8px 8px; border-radius: 30px; color: #eef0fa;
+  translate: -50% 0; visibility: hidden; opacity: 0; transform: translateY(18px) scale(.96);
+  transition: opacity .2s, transform .25s ease-in, visibility 0s .25s;
+}
+.signal.on { visibility: visible; opacity: 1; transform: none; transition: opacity .15s, transform .35s var(--spring), visibility 0s; }
+.signal > * { position: relative; }
+
+/* The glass: opens out of the lens. */
+.sig-glass {
+  position: absolute !important; inset: 0; border-radius: inherit; overflow: hidden;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--c) 24%, #0d111d) 0, #10141f 46%, #0c0f18 100%);
+  border: 1px solid color-mix(in srgb, var(--c) 55%, #2a3148);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .6), 0 0 26px color-mix(in srgb, var(--c) 22%, transparent), inset 0 1px 0 rgba(255, 255, 255, .09);
+}
+/* The fuse: how long the message stays. Pointing at the capsule holds it. */
+.sig-glass i { position: absolute; left: 30px; right: 30px; bottom: 0; height: 2px; border-radius: 2px; background: var(--c); transform-origin: 0 50%; opacity: .8; }
+.signal.timed .sig-glass i { animation: sig-fuse var(--life) linear both; }
+.signal:not(.timed) .sig-glass i { opacity: 0; }
+.signal.held .sig-glass i { animation-play-state: paused; }
+@keyframes sig-fuse { to { transform: scaleX(0); } }
+
+/* The lens */
+.sig-lens {
+  flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--c);
+  background: radial-gradient(circle at 34% 26%, rgba(255, 255, 255, .22), transparent 38%), radial-gradient(circle, color-mix(in srgb, var(--c) 26%, #090c15), #070910 78%);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 70%, transparent), 0 0 14px color-mix(in srgb, var(--c) 35%, transparent);
+}
+.sig-lens svg { width: 28px; height: 28px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.sig-lens svg * { transform-box: fill-box; transform-origin: center; }
+.sig-lens .f { fill: currentColor; stroke: none; }
+.sig-lens .dim { opacity: .45; }
+
+.sig-body { min-width: 0; flex: 1; padding: 2px 4px; }
+.sig-lead { display: block; font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.sig-lead em { font-style: normal; color: color-mix(in srgb, var(--c) 78%, #fff); }
+.sig-more { display: block; margin-top: 2px; font-size: 14px; line-height: 1.35; color: #b9bfd8; overflow-wrap: anywhere; }
+.sig-more::first-letter { text-transform: uppercase; }
+.sig-more:empty { display: none; }
+/* One cell per stem while a pack renders. */
+.sig-cells { display: flex; gap: 4px; margin-top: 6px; }
+.sig-cells:empty { display: none; }
+.sig-cells i { flex: 1; max-width: 34px; height: 5px; border-radius: 3px; background: #2b3247; }
+.sig-cells i.done { background: var(--c); }
+.sig-cells i.now { background: color-mix(in srgb, var(--c) 70%, #fff); animation: sig-cell .7s ease-in-out infinite alternate; }
+@keyframes sig-cell { from { opacity: .3; transform: scaleY(.7); } to { opacity: 1; transform: scaleY(1.5); } }
+
+/* The one useful next step */
+.sig-act {
+  flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 14px 0 11px; border-radius: 20px; cursor: pointer;
+  font-size: 14px; font-weight: 600; white-space: nowrap; color: #070910; background: var(--c); border: 0;
+  transition: opacity .2s, box-shadow .2s, transform .2s var(--spring);
+}
+.sig-act:hover { box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 28%, transparent); }
+.sig-act:active { transform: scale(.94); }
+.sig-act:disabled { opacity: .45; cursor: default; box-shadow: none; }
+.sig-act svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.sig-act:not(:disabled):is(:hover, :focus-visible) svg { animation: .6s var(--spring) both; }
+.sig-act[data-go=undo]:not(:disabled):is(:hover, :focus-visible) svg { animation-name: sig-go-undo; }
+.sig-act[data-go=redo]:not(:disabled):is(:hover, :focus-visible) svg { animation-name: sig-go-redo; }
+.sig-act[data-go=down]:not(:disabled):is(:hover, :focus-visible) svg { animation-name: sig-go-down; }
+.sig-act[data-go=open]:not(:disabled):is(:hover, :focus-visible) svg { animation-name: sig-go-open; }
+.sig-act[data-go=sound]:not(:disabled):is(:hover, :focus-visible) svg { animation-name: sig-go-sound; }
+@keyframes sig-go-undo { to { transform: rotate(-360deg); } }
+@keyframes sig-go-redo { to { transform: rotate(360deg); } }
+@keyframes sig-go-down { 40% { transform: translateY(5px); } 70% { transform: translateY(-2px); } }
+@keyframes sig-go-open { 45% { transform: translate(3px, -3px) scale(1.15); } }
+@keyframes sig-go-sound { 25% { transform: scale(1.25) rotate(-8deg); } 60% { transform: scale(.95) rotate(6deg); } }
+
+/* Close: the two strokes fold into one line and vanish. */
+.sig-x { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: transparent; color: #aab0ca; cursor: pointer; display: grid; place-items: center; }
+.sig-x:hover { color: #fff; background: rgba(255, 255, 255, .08); }
+.sig-x svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; overflow: visible; transition: transform .15s; }
+.sig-x path { transform-box: view-box; transform-origin: 8px 8px; transition: transform .25s var(--spring); }
+.sig-x:hover path:first-child { transform: rotate(-45deg); }
+.sig-x:hover path:last-child { transform: rotate(45deg); }
+.sig-x:active svg { transform: scaleX(.2); }
+.sig-act:focus-visible, .sig-x:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+.sig-say { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The spark that carries your press to the capsule */
+.sig-spark { position: fixed; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px var(--c), 0 0 18px 4px var(--c); }
+
+/* ---------- Arrivals ---------- */
+.signal.in .sig-glass { animation: sig-open .42s cubic-bezier(.2, .9, .25, 1) both; transform-origin: 30px 50%; }
+.signal.in .sig-body, .signal.in .sig-act { animation: sig-text .34s .13s ease-out both; }
+@keyframes sig-open { from { transform: scaleX(.12); } to { transform: none; } }
+@keyframes sig-text { from { opacity: 0; transform: translateX(var(--from, -12px)); } }
+.signal[data-kind=undo] { --from: 26px; } /* comes in backwards */
+.signal[data-kind=redo] { --from: -26px; }
+.signal[data-kind=error].in .sig-lens, .signal[data-kind=offline].in .sig-lens { animation: sig-jolt .45s ease-out both; }
+@keyframes sig-jolt { 0%, 100% { transform: none; } 15% { transform: translateX(-5px) rotate(-8deg); } 35% { transform: translateX(5px) rotate(7deg); } 60% { transform: translateX(-3px); } }
+
+/* ---------- One motion per picture ---------- */
+.in [data-pic=kept] .top { animation: sp-kept .6s .15s var(--spring) both; }
+@keyframes sp-kept { from { transform: translateY(-16px); opacity: 0; } }
+.in [data-pic=gone] .lid { animation: sp-lid .7s .1s ease-in-out both; }
+.in [data-pic=gone] .paper { animation: sp-paper .5s .15s ease-in both; }
+@keyframes sp-lid { 0%, 100% { transform: none; } 35% { transform: translate(5px, -7px) rotate(28deg); } 80% { transform: translateY(1px); } }
+@keyframes sp-paper { from { transform: translateY(-13px) rotate(-20deg); opacity: 1; } to { transform: translateY(5px); opacity: 0; } }
+[data-pic=gone] .paper { opacity: 0; }
+.in [data-pic=undo] .reel { animation: sp-back .9s cubic-bezier(.2, .8, .2, 1) both; }
+.in [data-pic=redo] .reel { animation: sp-back .9s cubic-bezier(.2, .8, .2, 1) reverse both; }
+@keyframes sp-back { from { transform: rotate(540deg); } to { transform: none; } }
+.in [data-pic=export] .arrow { animation: sp-land .55s .1s cubic-bezier(.5, 0, .6, 1.5) both; }
+.in [data-pic=export] .tray { animation: sp-give .3s .5s ease-out both; }
+@keyframes sp-land { from { transform: translateY(-15px); opacity: 0; } }
+@keyframes sp-give { 40% { transform: translateY(3px); } }
+.in [data-pic=saved] .star { animation: sp-stamp .5s .1s cubic-bezier(.3, 1.4, .5, 1) both; }
+.in [data-pic=saved] .rays { animation: sp-rays .5s .32s ease-out both; }
+[data-pic=saved] .rays { opacity: 0; }
+@keyframes sp-stamp { from { transform: scale(2.6) rotate(-40deg); opacity: 0; } }
+@keyframes sp-rays { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.35); opacity: 0; } }
+.in [data-pic=back] .hand { animation: sp-hand 1s cubic-bezier(.3, .7, .2, 1) both; transform-box: view-box; transform-origin: 14px 14px; }
+.in [data-pic=back] .hand.slow { animation-name: sp-hour; }
+@keyframes sp-hand { from { transform: rotate(720deg); } }
+@keyframes sp-hour { from { transform: rotate(120deg); } }
+.in [data-pic=fresh] .page { animation: sp-page .55s .08s var(--spring) both; transform-origin: 0 100%; }
+.in [data-pic=fresh] .fold { animation: sp-fold .4s .4s ease-out both; }
+@keyframes sp-page { from { transform: scale(.1, .5) skewY(18deg); } }
+@keyframes sp-fold { from { transform: scale(0); } }
+.in [data-pic=built] .b { animation: sp-brick .4s calc(var(--n) * .11s) cubic-bezier(.4, 0, .5, 1.5) both; }
+@keyframes sp-brick { from { transform: translateY(-18px); opacity: 0; } }
+[data-pic=render] .bar { animation: sp-print 1.6s calc(var(--n) * .16s) linear infinite both; }
+[data-pic=render] .head { animation: sp-head 1.6s linear infinite; }
+@keyframes sp-print { 0% { transform: scaleY(.12); opacity: .35; } 12%, 70% { transform: none; opacity: 1; } 100% { transform: scaleY(.12); opacity: .35; } }
+@keyframes sp-head { 0% { transform: translateX(0); opacity: 1; } 62% { transform: translateX(22px); opacity: 1; } 70%, 100% { transform: translateX(22px); opacity: 0; } }
+[data-pic=load] .orb { transform-box: view-box; transform-origin: 14px 14px; animation: sp-orbit 1.5s calc(var(--n) * -.5s) cubic-bezier(.5, 0, .7, .6) infinite; }
+[data-pic=load] .core { animation: sp-core .5s ease-in-out infinite alternate; }
+@keyframes sp-orbit { 0% { transform: rotate(0) scale(1); opacity: 0; } 20% { opacity: 1; } 100% { transform: rotate(400deg) scale(.1); opacity: 1; } }
+@keyframes sp-core { to { transform: scale(1.3); } }
+[data-pic=rec] .ring { animation: sp-ring 1.4s calc(var(--n) * .7s) ease-out infinite both; }
+[data-pic=rec] .tally { animation: sp-tally 1.4s steps(1) infinite; }
+@keyframes sp-ring { from { transform: scale(.4); opacity: .9; } to { transform: scale(1.1); opacity: 0; } }
+@keyframes sp-tally { 50% { opacity: .5; } }
+[data-pic=mic] .slash, [data-pic=error] .crack { stroke-dasharray: 34; }
+.in [data-pic=mic] .slash { animation: sp-draw .4s .3s ease-in both; }
+.in [data-pic=error] .crack { animation: sp-draw .28s .12s ease-in both; }
+@keyframes sp-draw { from { stroke-dashoffset: 34; } to { stroke-dashoffset: 0; } }
+.in [data-pic=wake] .w { animation: sp-knock .45s calc(.1s + var(--n) * .12s) ease-in-out 3 both; }
+@keyframes sp-knock { 0%, 100% { transform: none; opacity: .4; } 45% { transform: translateX(3px); opacity: 1; } }
+.in [data-pic=offline] .plug { animation: sp-unplug .6s .15s cubic-bezier(.5, -.6, .4, 1) both; }
+.in [data-pic=offline] .z { animation: sp-zap .5s .4s steps(3) both; }
+@keyframes sp-unplug { from { transform: translateX(5px); } }
+@keyframes sp-zap { 0%, 66% { opacity: 0; } 33%, 100% { opacity: 1; } }
+.in [data-pic=hint] .glow { animation: sp-flick .7s .1s steps(1) both; }
+@keyframes sp-flick { 0% { opacity: 0; } 18% { opacity: 1; } 28% { opacity: 0; } 52% { opacity: .7; } 60% { opacity: .1; } 78%, 100% { opacity: 1; } }
+.in [data-pic=info] .ping { animation: sp-ping 1.1s .1s ease-out both; }
+[data-pic=info] .ping { opacity: 0; }
+@keyframes sp-ping { from { transform: scale(.2); opacity: 1; } to { transform: scale(1.15); opacity: 0; } }
+
+@media (max-width: 560px) {
+  .signal { width: calc(100vw - 20px); max-width: none; bottom: max(10px, env(safe-area-inset-bottom)); gap: 9px; border-radius: 26px; }
+  .sig-act { padding: 0 12px 0 9px; }
+  .signal.long { flex-wrap: wrap; row-gap: 6px; }
+  .long .sig-body { flex: 1 1 0; }
+  .long .sig-act { order: 1; flex: 1 0 calc(100% - 60px); margin: 0 6px 4px 53px; justify-content: center; }
+}
+
+/* Reduced motion: everything is simply there. Work in progress is told by its words and cells. */
+@media (prefers-reduced-motion: reduce) {
+  .signal, .signal.on { transform: none; transition: none; }
+  .signal *, .signal.timed .sig-glass i { animation: none !important; }
+  .sig-glass i { opacity: 0 !important; }
+}

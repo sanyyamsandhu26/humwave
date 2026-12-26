@@ -19,6 +19,246 @@ function colourOf(node) {
   return PALETTE[Math.floor(Math.random() * PALETTE.length)];
 }
 
+// ---------- Signal: every message as a capsule whose picture acts out what happened ----------
+// main.js writes its messages into #toast; this only reads them (text, .err, hidden) and shows them in its own
+// element, so the app logic and anything else that reads #toast stay untouched. It adds: a picture per kind of
+// message, a spark from the button you pressed, one useful next step (undo, show me, turn sound on…), and enough
+// time to read. Pointing at the capsule or focusing it holds it open. Styles: css/signal.css.
+(function signal() {
+  const src = document.getElementById('toast');
+  if (!src) return;
+  const byId = (id) => document.getElementById(id);
+  const svg = (inner, box = 28) => `<svg viewBox="0 0 ${box} ${box}" aria-hidden="true">${inner}</svg>`;
+  const REEL = '<g class="reel"><circle cx="14" cy="14" r="10"/><circle class="f" cx="14" cy="8.6" r="2"/><circle class="f" cx="9.3" cy="16.7" r="2"/><circle class="f" cx="18.7" cy="16.7" r="2"/></g>';
+  const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('');
+  const PIC = {
+    kept: '<path class="dim" d="M4 19l10 5 10-5"/><path class="dim" d="M4 14.5l10 5 10-5"/><path class="top f" d="M14 4l10 5-10 5L4 9z"/>',
+    gone: '<path class="paper" d="M11 11h6v7h-6z"/><path d="M7 11l1.3 13h11.4L21 11"/><path class="lid" d="M5 8h18M11.5 8V5h5v3"/>',
+    undo: REEL,
+    redo: REEL,
+    export: '<path class="tray" d="M4 17v6h20v-6"/><path class="arrow" d="M14 4v13M8.5 12l5.5 5.5 5.5-5.5"/>',
+    saved: '<path class="star f" d="M14 4l3 6.6 7.2.8-5.4 4.8 1.6 7.1L14 19.6l-6.4 3.7 1.6-7.1-5.4-4.8 7.2-.8z"/><path class="rays" d="M14-1v3M27 9l-3 1M23 26l-2-2.4M5 26l2-2.4M1 9l3 1"/>',
+    back: '<circle cx="14" cy="14" r="10.5"/><path class="hand" d="M14 14V6.5"/><path class="hand slow" d="M14 14l5 3"/>',
+    fresh: '<path class="page" d="M7 4h9l5 5v15H7z"/><path class="fold" d="M16 4v5h5"/>',
+    built: many(4, (i) => `<rect class="b${i % 2 ? '' : ' f'}" style="--n:${i}" x="${i % 2 ? 14.6 : 4}" y="${i < 2 ? 15 : 5}" width="9.4" height="8.4" rx="1.6"/>`),
+    render: many(6, (i) => `<path class="bar" style="--n:${i}" d="M${4 + i * 4} ${14 - [4, 8, 5, 10, 6, 3][i]}v${2 * [4, 8, 5, 10, 6, 3][i]}"/>`) + '<path class="head" d="M3 2v24"/>',
+    load: '<circle class="core f" cx="14" cy="14" r="3.4"/>' + many(3, (i) => `<circle class="orb f" style="--n:${i}" cx="14" cy="2.6" r="2.4"/>`),
+    rec: '<circle class="ring" style="--n:0" cx="14" cy="14" r="13"/><circle class="ring" style="--n:1" cx="14" cy="14" r="13"/><circle class="tally f" cx="14" cy="14" r="5.5"/>',
+    mic: '<rect x="10.5" y="3" width="7" height="13" rx="3.5"/><path d="M6.5 13a7.5 7.5 0 0 0 15 0M14 20.500v4"/><path class="slash" d="M4 4l20 20"/>',
+    wake: '<path class="f" d="M3 11h4l6-5v16l-6-5H3z"/><path class="w" style="--n:0" d="M17.5 10.500a5 5 0 0 1 0 7"/><path class="w" style="--n:1" d="M21 7.500a9.5 9.5 0 0 1 0 13"/>',
+    offline: '<g class="plug"><path d="M1 14h4M5 9h5v10H5zM10 11.500h3M10 16.500h3"/></g><path d="M27 14h-3M24 9h-4v10h4z"/><path class="z" d="M16.5 5v3M16.5 20v3"/>',
+    error: '<circle cx="14" cy="14" r="11"/><path class="crack" d="M15.5 3l-4 8 5 3-4 5 2 6"/>',
+    hint: '<path class="glow f" d="M14 3a8 8 0 0 0-4.5 14.600V20h9v-2.400A8 8 0 0 0 14 3z"/><path d="M14 3a8 8 0 0 0-4.5 14.600V20h9v-2.400A8 8 0 0 0 14 3zM11 24h6"/>',
+    info: '<circle class="ping" cx="14" cy="14" r="13"/><path d="M14 13v7"/><circle class="f" cx="14" cy="8.5" r="1.7"/>',
+  };
+  const GO = {
+    undo: '<path d="M4 8h7.500a4.5 4.5 0 0 1 0 9H7M7.5 4.500L4 8l3.5 3.5"/>',
+    redo: '<path d="M16 8H8.500a4.5 4.5 0 0 0 0 9H13M12.5 4.500L16 8l-3.5 3.5"/>',
+    down: '<path d="M10 3.500v12M5 11l5 5 5-5"/>',
+    open: '<path d="M6 14L15 5M8 5h7v7"/>',
+    sound: '<path d="M3 8h3l4-3.500v11L6 12H3zM13 7.500a4 4 0 0 1 0 5M15.5 5a7.5 7.5 0 0 1 0 10"/>',
+  };
+  const show = (node, focus) => {
+    if (!node) return;
+    node.scrollIntoView({ behavior: reduce.matches ? 'auto' : 'smooth', block: 'center' });
+    if (focus) node.focus({ preventScroll: true });
+  };
+  const press = (id) => () => { const b = byId(id); if (b) b.click(); };
+  const UNDO = { go: 'undo', label: 'Undo', run: press('undoBtn'), watch: 'undoBtn' };
+  const REDO = { go: 'redo', label: 'Redo', run: press('redoBtn'), watch: 'redoBtn' };
+  const IDEAS = { go: 'down', label: 'Get ideas', run: () => show(byId('wandBtn'), true) };
+
+  // What a message is about, from its words. The first match wins; names people typed only appear later in the
+  // sentence, so most rules look at how it starts. [test, kind, colour, next step]
+  const RULES = [
+    [/^Undid/, 'undo', '#b98cff', REDO],
+    [/^Redid/, 'redo', '#b98cff', UNDO],
+    [/^Rendering(?! failed)/, 'render', '#ffb35c'],
+    [/^(Still )?loading/i, 'load', '#ffb35c'],
+    [/^Recording\b/, 'rec', '#ff4f8b'],
+    [/^Added "/, 'kept', '#4cf0a0', { go: 'down', label: 'Show me', run: () => show(document.querySelector('#stems .stem:last-child') || byId('panel4')) }],
+    [/^Already in your stems/, 'kept', '#5ef2ff', { go: 'down', label: 'Show me', run: () => show(byId('panel4')) }],
+    [/^(Deleted|Removed)/, 'gone', '#ff8a6b', UNDO],
+    [/^Saved version/, 'saved', '#f5c96a', { go: 'open', label: 'Versions', run: press('versionsBtn') }],
+    [/^Project file saved/, 'saved', '#f5c96a'],
+    [/^(Restored|Opened) "/, 'back', '#b98cff', UNDO],
+    [/^New project/, 'fresh', '#5ef2ff', { ...UNDO, label: 'Bring it back' }],
+    [/^(Built |Added to your song)/, 'built', '#4cf0a0', UNDO],
+    [/^MIDI downloaded/, 'export', '#4cf0a0', { go: 'open', label: 'Show me how', run: press('flBtn') }],
+    [/(WAV downloaded\.|^Stems downloaded)/, 'export', '#4cf0a0'],
+    [/^Type an idea/, 'hint', '#ffd36b', { go: 'down', label: 'Type it', run: () => show(byId('promptText'), true) }],
+    [/^(Keep at least one|Nothing to export)/, 'hint', '#ffd36b', IDEAS],
+  ];
+  const ERRORS = [
+    [/^(Rendering failed|Stems downloaded)/, 'error', '#ff4f8b'],
+    [/microphone/i, 'mic', '#ff4f8b'],
+    [/blocked the sound/i, 'wake', '#ffb35c', { go: 'sound', label: 'Turn sound on', run: () => { if (window.Tone) window.Tone.start(); } }],
+    [/internet|network|failed to fetch/i, 'offline', '#ff8a6b'],
+  ];
+
+  const box = document.createElement('div');
+  box.className = 'signal';
+  box.id = 'signal';
+  box.innerHTML = `<span class="sig-glass" aria-hidden="true"><i></i></span><span class="sig-lens" aria-hidden="true"></span>
+    <span class="sig-body" aria-hidden="true"><span class="sig-lead"></span><span class="sig-more"></span><span class="sig-cells"></span></span>
+    <button type="button" class="sig-act" hidden></button>
+    <button type="button" class="sig-x" aria-label="Close this message">${svg('<path d="M3.5 3.5l9 9"/><path d="M12.5 3.5l-9 9"/>', 16)}</button>`;
+  // Screen readers hear it from here: a live region has to be on the page before its words arrive.
+  const say = document.createElement('p');
+  say.className = 'sig-say';
+  say.setAttribute('role', 'status');
+  document.body.append(box, say);
+  document.documentElement.classList.add('sig-on');
+  const q = (s) => box.querySelector(s);
+  const glass = q('.sig-glass'), lens = q('.sig-lens'), lead = q('.sig-lead'), more = q('.sig-more'), cells = q('.sig-cells'), act = q('.sig-act');
+
+  let kind = '', action = null, armed = '', timer = 0, armTimer = 0, poll = 0, left = 0, since = 0, pressed = null;
+  document.addEventListener('pointerdown', (e) => { if (!box.contains(e.target)) pressed = { x: e.clientX, y: e.clientY, at: performance.now() }; }, true);
+
+  // ----- How long it stays: time to read it, more when there is something to press -----
+  const hovers = window.matchMedia('(hover: hover)'); // a tap leaves :hover behind on touch screens
+  const held = () => (hovers.matches && box.matches(':hover')) || box.contains(document.activeElement);
+  function run() { since = performance.now(); clearTimeout(timer); timer = setTimeout(() => { if (held()) { left = 1200; run(); } else close(); }, left); box.classList.remove('held'); }
+  function pause() {
+    if (!box.classList.contains('timed') || box.classList.contains('held')) return;
+    clearTimeout(timer);
+    left = Math.max(1200, left - (performance.now() - since));
+    box.classList.add('held');
+  }
+  function resume() { if (box.classList.contains('held') && !held()) run(); }
+  box.addEventListener('pointerenter', pause);
+  box.addEventListener('pointerleave', () => setTimeout(resume, 0));
+  box.addEventListener('focusin', pause);
+  box.addEventListener('focusout', () => setTimeout(resume, 0));
+
+  function close() {
+    clearTimeout(timer); clearTimeout(armTimer); clearInterval(poll);
+    if (box.contains(document.activeElement)) document.activeElement.blur();
+    box.classList.remove('on', 'in', 'timed', 'held');
+    kind = ''; action = null;
+  }
+  q('.sig-x').addEventListener('click', close);
+  box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+
+  // ----- The next step. Undo and Redo only stay while they would still undo THIS: the song is saved a moment
+  // after the message, then any later change relabels the real button and takes the offer away. -----
+  function offer(a) {
+    clearTimeout(armTimer);
+    action = a || null;
+    armed = '';
+    act.hidden = !a;
+    if (!a) return;
+    act.dataset.go = a.go;
+    act.innerHTML = svg(GO[a.go], 20);
+    act.append(a.label);
+    act.disabled = !!a.watch;
+    if (a.watch) armTimer = setTimeout(() => {
+      const b = byId(a.watch);
+      if (action !== a) return;
+      if (!b || b.disabled) { act.hidden = true; return; }
+      armed = b.dataset.tip || '';
+      act.disabled = false;
+    }, 450);
+  }
+  act.addEventListener('click', () => { const a = action; if (!a) return; close(); a.run(); });
+  ['undoBtn', 'redoBtn'].forEach((id) => {
+    const b = byId(id);
+    if (b) new MutationObserver(() => {
+      if (action && action.watch === id && !act.disabled && (b.disabled || (b.dataset.tip || '') !== armed)) { act.hidden = true; action = null; }
+    }).observe(b, { attributes: true, attributeFilter: ['data-tip', 'disabled'] });
+  });
+
+  // ----- Words: the first sentence leads, names in quotes light up -----
+  function words(text) {
+    const m = text.match(/^((?:"[^"]*"|[^"])*?[.!?…])\s+(\S.*)$/s);
+    lead.replaceChildren(...(m ? m[1] : text).split(/("[^"]*")/).filter(Boolean).map((s) => {
+      if (s[0] !== '"' || s.length < 2) return document.createTextNode(s);
+      const e = document.createElement('em');
+      e.textContent = s;
+      return e;
+    }));
+    more.textContent = m ? m[2] : '';
+  }
+
+  // A press sends a spark along a curve into the lens.
+  function spark(colour) {
+    if (reduce.matches || !pressed || performance.now() - pressed.at > 700) return;
+    const r = box.getBoundingClientRect(), x1 = r.left + 30, y1 = r.top + r.height / 2;
+    const { x, y } = pressed, cx = (x + x1) / 2 + (x < x1 ? -60 : 60), cy = Math.max(y, y1) - Math.abs(y1 - y) * 0.2;
+    const path = [];
+    for (let k = 0; k <= 10; k++) {
+      const t = k / 10, u = 1 - t;
+      path.push({ transform: `translate(${u * u * x + 2 * u * t * cx + t * t * x1}px, ${u * u * y + 2 * u * t * cy + t * t * y1}px) scale(${1 - t * 0.4})` });
+    }
+    const s = document.createElement('span');
+    s.className = 'sig-spark';
+    s.style.setProperty('--c', colour);
+    fxLayer().appendChild(s);
+    s.animate(path, { duration: 260, easing: 'ease-in', fill: 'both' });
+    setTimeout(() => s.remove(), 270);
+  }
+
+  // Two stacked bars never cover each other: sit above the "changes aren't saved" bar when it reaches down here.
+  function place() {
+    box.style.bottom = '';
+    const w = byId('saveWarning');
+    if (!w || !w.offsetHeight) return;
+    const top = w.offsetTop, end = top + w.offsetHeight; // where it rests, even while it is still sliding in
+    if (innerHeight - end < box.offsetHeight + 30) box.style.bottom = `${innerHeight - top + 10}px`;
+  }
+
+  function read() {
+    const text = src.textContent.trim();
+    if (src.hidden || !text) return;
+    const err = src.classList.contains('err');
+    const [, k, colour, a] = (err ? ERRORS : RULES).find((r) => r[0].test(text)) || (err ? [0, 'error', '#ff4f8b'] : [0, 'info', '#5ef2ff']);
+    const busy = k === 'render' || k === 'load';
+    const same = busy && k === kind && box.classList.contains('on'); // "stem 2 of 6" follows on, it doesn't arrive again
+    clearInterval(poll);
+    kind = k;
+    box.dataset.kind = k;
+    box.style.setProperty('--c', colour);
+    words(text);
+    const n = text.match(/^Rendering stem (\d+) of (\d+)/);
+    cells.replaceChildren(...(n && +n[2] <= 32 ? Array.from({ length: +n[2] }, (_, i) => {
+      const c = document.createElement('i');
+      c.className = i < +n[1] - 1 ? 'done' : i === +n[1] - 1 ? 'now' : '';
+      return c;
+    }) : []));
+    box.classList.toggle('long', text.length > 24); // on a phone the next step then gets its own row
+    offer(a);
+    say.setAttribute('aria-live', err ? 'assertive' : 'polite');
+    say.textContent = text;
+    if (!same) {
+      lens.dataset.pic = k;
+      lens.innerHTML = svg(PIC[k]);
+      box.classList.remove('in', 'timed', 'held');
+      void box.offsetWidth; // start the arrival again
+      spark(colour);
+      box.classList.add('on', 'in');
+    }
+    place();
+    clearTimeout(timer);
+    box.classList.toggle('timed', !busy);
+    if (!busy) {
+      left = Math.max(err || a ? 7000 : 3800, 1500 + text.length * 60);
+      box.style.setProperty('--life', `${left}ms`);
+      run();
+      if (held()) pause();
+    } else if (k === 'load') {
+      // Gone as soon as the sound it was waiting for starts.
+      const player = () => window.humwave && window.humwave.player;
+      const quiet = player() && player().mode === 'stopped';
+      poll = setInterval(() => { if (quiet && player().mode !== 'stopped') close(); }, 200);
+    }
+  }
+  new MutationObserver((list) => {
+    if (list.some((m) => m.type === 'childList')) read();
+    else if (src.hidden && (kind === 'render' || kind === 'load')) close(); // work finished, or main.js gave up waiting
+  }).observe(src, { childList: true, attributes: true, attributeFilter: ['hidden'] });
+  if (!src.hidden) read();
+})();
+
 // ---------- Cursor glow: each hovered element gets --mx/--my for a radial highlight ----------
 let glowTarget = null;
 document.addEventListener('pointermove', (e) => {
