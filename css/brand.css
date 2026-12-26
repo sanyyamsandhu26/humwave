@@ -1,0 +1,66 @@
+/* ---------- Brand mark ----------
+   One hummed note (the dot) becomes a wave of music (the bars). js/fx.js sets data-state:
+   idle   a quiet ripple runs from the note through the bars
+   play   the bars are the song's low, middle and high sound, and the note beats with the bass
+   rec    your voice swells the note, then travels through the bars
+   busy   amber bars climb one after the other (rendering, loading)
+   done / fail   green ring, or an amber shake
+   Hover: the note hops along the bars and each one dips under it.
+   Only transform and opacity move. */
+.brand-mark { flex: none; width: 42px; height: 42px; padding: 3px; margin: -2px -6px -2px 0; border: none; border-radius: 12px; background: none; cursor: pointer; }
+.brand-mark:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.brand-mark svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.brand-mark svg * { transform-box: fill-box; transform-origin: center; }
+.brand-mark .note, .brand-mark .ping { fill: var(--pink); }
+.brand-mark .ping { opacity: 0; }
+.brand-mark .bar { transition: transform .09s linear, fill .3s; }
+.brand-mark .b1 { fill: #cf7fe0; --d: .18s; --band: var(--b0, 0); }
+.brand-mark .b2 { fill: var(--violet); --d: .32s; --band: var(--b3, 0); }
+.brand-mark .b3 { fill: var(--cyan); --d: .46s; --band: var(--b5, 0); }
+
+/* Idle */
+.brand-mark .bar { animation: bm-ripple 3.6s var(--d) ease-in-out infinite; }
+.brand-mark .note { animation: bm-hum 3.6s ease-in-out infinite; }
+@keyframes bm-ripple { 0%, 34%, 100% { transform: scaleY(1); } 10% { transform: scaleY(1.22); } 20% { transform: scaleY(.84); } }
+@keyframes bm-hum { 0%, 24%, 100% { transform: scale(1); } 8% { transform: scale(1.35); } }
+
+/* Playing (the song, or any preview) */
+.is-playing .brand-mark .bar { animation: none; transform: scaleY(calc(.35 + var(--band) * .9)); }
+.is-playing .brand-mark .note { animation: none; transform: scale(calc(.85 + var(--bass, 0) * .7)); }
+
+/* Recording: the same level reaches each bar a little later. */
+.brand-mark[data-state=rec] .bar { animation: none; fill: var(--pink); transform: scaleY(calc(.25 + var(--voice, 0) * 1.05)); transition-delay: calc(var(--d) * .4); }
+.brand-mark[data-state=rec] .note { animation: none; transform: scale(calc(1 + var(--voice, 0) * .65)); transition: transform .06s linear; }
+
+/* Working */
+.brand-mark[data-state=busy] .bar { fill: var(--amber); animation: bm-climb 1.2s var(--d) cubic-bezier(.3, .7, .3, 1) infinite; }
+.brand-mark[data-state=busy] .note { fill: var(--amber); }
+@keyframes bm-climb { 0%, 100% { transform: scaleY(.3); opacity: .45; } 45% { transform: scaleY(1.1); opacity: 1; } }
+
+/* Finished */
+.brand-mark[data-state=done] :is(.bar, .note, .ping) { fill: var(--green); }
+.brand-mark[data-state=done] .bar { animation: bm-cheer .7s var(--d) var(--spring) both; }
+.brand-mark[data-state=done] .ping { animation: bm-ping 1s ease-out; }
+@keyframes bm-cheer { 0% { transform: scaleY(.3); } 100% { transform: scaleY(1); } }
+@keyframes bm-ping { 0% { opacity: .7; transform: scale(1); } 100% { opacity: 0; transform: scale(7); } }
+.brand-mark[data-state=fail] :is(.bar, .note) { fill: var(--amber); animation: none; }
+.brand-mark[data-state=fail] svg { animation: bm-shake .5s ease-in-out; }
+@keyframes bm-shake { 20%, 60% { transform: translateX(-3px); } 40%, 80% { transform: translateX(3px); } }
+
+/* Hover: a bouncing ball. Sideways speed is even; the hops rise slowing down and fall speeding up. */
+.brand-mark.hop .hop-x { animation: bm-hop-x 1.3s linear; }
+.brand-mark.hop .hop-y { animation: bm-hop-y 1.3s linear; }
+.brand-mark.hop .bar { animation: bm-dip .34s ease-out; animation-delay: calc(1.3s * var(--land)); }
+.brand-mark .b1 { --land: .2; } .brand-mark .b2 { --land: .4; } .brand-mark .b3 { --land: .6; }
+@keyframes bm-hop-x { 0% { transform: translateX(0); opacity: 1; } 20% { transform: translateX(10.5px); } 40% { transform: translateX(20.5px); } 60% { transform: translateX(30.5px); opacity: 1; }
+  80% { transform: translateX(44px); opacity: 0; } 80.1% { transform: translateX(-12px); opacity: 0; } 100% { transform: translateX(0); opacity: 1; } }
+@keyframes bm-hop-y { 0%, 20%, 40%, 60% { animation-timing-function: cubic-bezier(.2, .7, .5, 1); } 10%, 30%, 50%, 68% { animation-timing-function: cubic-bezier(.5, 0, .8, .3); }
+  0% { transform: translateY(0); } 10% { transform: translateY(-21px); } 20% { transform: translateY(-12px); } 30% { transform: translateY(-28px); } 40% { transform: translateY(-19px); }
+  50% { transform: translateY(-27px); } 60% { transform: translateY(-10px); } 68% { transform: translateY(-16px); } 80%, 100% { transform: translateY(0); } }
+@keyframes bm-dip { 0%, 100% { transform: scaleY(1); } 35% { transform: scaleY(.7); } 70% { transform: scaleY(1.12); } }
+
+@media (max-width: 520px) { .topbar .brand { gap: 8px; } .topbar .logo { letter-spacing: 2px; } .brand-mark { width: 34px; height: 34px; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-mark svg, .brand-mark svg * { animation: none !important; transition: none !important; }
+}

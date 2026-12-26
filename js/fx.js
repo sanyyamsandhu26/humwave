@@ -234,6 +234,97 @@ document.addEventListener('animationend', (e) => {
   if (e.target.classList && (e.target.classList.contains('fx-drop') || e.target.classList.contains('fx-ring'))) e.target.remove();
 });
 
+// ---------- Brand mark and browser tab: both show what Humwave is doing right now ----------
+// The mark in the top bar, the tab's icon and the tab's title share one state, so a finished export is
+// visible from another tab. Only reads what the page already shows: the Record and Play buttons' classes,
+// the message box (#toast), the level meter's width and the project name.
+(function brand() {
+  const mark = document.getElementById('brandMark');
+  const [rec, play, toast, name, meter] = ['recBtn', 'playSong', 'toast', 'projectName', 'meterFill'].map((id) => document.getElementById(id));
+  const link = document.querySelector('link[rel="icon"]');
+  if (!mark || !rec || !play || !toast || !name || !link) return;
+  const idleIcon = link.getAttribute('href');
+
+  // Tab icons are drawn for 16 px: one flat tile and one bold shape per state.
+  const tile = (fill, inner) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${fill}"/>${inner}</svg>`);
+  const line = (d, col) => `<path d="${d}" fill="none" stroke="${col}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const ICON = {
+    idle: () => idleIcon,
+    play: () => tile('#5ef2ff', '<circle cx="6.5" cy="16" r="2.6" fill="#07080d"/>' + line('M13 12.5v7M19.5 8v16M26 14v4', '#07080d')),
+    rec: () => tile('#ff4f8b', '<circle cx="16" cy="16" r="7.5" fill="#fff"/>'),
+    busy: (p) => tile('#1a130a', '<circle cx="16" cy="16" r="9.5" fill="none" stroke="#5a4020" stroke-width="5"/>'
+      + `<circle cx="16" cy="16" r="9.5" fill="none" stroke="#ffb35c" stroke-width="5" pathLength="100" stroke-dasharray="${Math.round(p * 100)} 100" transform="rotate(-90 16 16)"/>`),
+    done: () => tile('#4cf0a0', line('M8.5 16.5l5 5 10-11', '#04140c')),
+    fail: () => tile('#ffb35c', line('M16 7.5v10M16 24v.1', '#1a0f04')),
+  };
+
+  let result = ''; // 'done' or 'fail': kept until you have looked at the page
+  let clearTimer = 0;
+  let shown = '';
+  const here = () => !document.hidden && document.hasFocus();
+  const songName = () => { const n = name.value.trim(); return n && n !== 'Untitled beat' ? n : ''; };
+
+  function now() {
+    const msg = toast.hidden ? '' : toast.textContent;
+    if (rec.classList.contains('recording')) return ['rec', '● Recording'];
+    if (rec.classList.contains('armed')) return ['rec', '● Get ready'];
+    if (/^Rendering(?! failed)/.test(msg)) {
+      const m = msg.match(/^Rendering stem (\d+) of (\d+)/);
+      return ['busy', m ? `Rendering ${m[1]}/${m[2]}` : 'Rendering…', m ? Math.max(0.04, (m[1] - 1) / m[2]) : 0.3];
+    }
+    if (play.classList.contains('loading')) return ['busy', 'Loading sounds…', 0.3];
+    if (result) return [result, result === 'done' ? '✓ Ready' : '! Export failed'];
+    if (play.classList.contains('playing')) return ['play', `▶ ${songName() || 'Playing'}`];
+    return ['idle', ''];
+  }
+  function refresh() {
+    const [state, words, progress = 0] = now();
+    const title = [words, state === 'play' ? '' : songName(), 'Humwave'].filter(Boolean).join(' · ');
+    if (document.title !== title) document.title = title;
+    const key = state + progress;
+    if (key === shown) return;
+    shown = key;
+    mark.dataset.state = state;
+    link.href = ICON[state](progress);
+  }
+  // A result stays until you are back on the page, then a moment longer so you see it here too.
+  function settle() {
+    clearTimeout(clearTimer);
+    if (result && here()) clearTimer = setTimeout(() => { result = ''; refresh(); }, 2200);
+  }
+  new MutationObserver(() => {
+    const msg = toast.hidden ? '' : toast.textContent;
+    if (/^Rendering failed/.test(msg)) result = 'fail';
+    else if (/downloaded/.test(msg)) result = 'done';
+    else if (/^Rendering/.test(msg)) result = '';
+    refresh();
+    settle();
+  }).observe(toast, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  const states = new MutationObserver(refresh);
+  [rec, play].forEach((b) => states.observe(b, { attributes: true, attributeFilter: ['class'] }));
+  // Opening or undoing a project sets the name without an event, but always redraws the Key list with it.
+  const keyList = document.getElementById('key');
+  if (keyList) states.observe(keyList, { childList: true });
+  name.addEventListener('input', refresh);
+  window.addEventListener('focus', settle);
+  document.addEventListener('visibilitychange', settle);
+
+  // While recording, your voice level enters at the note and runs through the bars (delays are in the CSS).
+  if (meter) {
+    new MutationObserver(() => {
+      if (!reduce.matches && mark.dataset.state === 'rec') mark.style.setProperty('--voice', ((parseFloat(meter.style.width) || 0) / 100).toFixed(2));
+    }).observe(meter, { attributes: true, attributeFilter: ['style'] });
+  }
+
+  // The note hops along the bars once per visit of the pointer, and always finishes its trip.
+  const hop = () => { if (!reduce.matches) mark.classList.add('hop'); };
+  mark.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') hop(); });
+  mark.addEventListener('focus', () => { if (mark.matches(':focus-visible')) hop(); });
+  mark.addEventListener('animationend', (e) => { if (e.animationName === 'bm-hop-x') mark.classList.remove('hop'); });
+  mark.addEventListener('click', () => window.scrollTo({ top: 0, behavior: reduce.matches ? 'auto' : 'smooth' }));
+  refresh();
+})();
+
 // ---------- Living interface: the whole page breathes with the music ----------
 // Reads the master bus analysers while something plays and sets CSS variables the styles react to:
 //   --lvl   overall loudness (0..1)        --bass  low end (kick/808) punch (0..1)
