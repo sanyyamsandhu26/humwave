@@ -1,8 +1,9 @@
-// Voices the orchestra: works out how loud every recording really is and writes a level (amp) and a start
+// Voices the orchestra and the basses: works out how loud every recording really is and writes a level (amp) and a start
 // point (offset, fade) for each one, so neighbouring notes, takes and touch levels match, the way a
-// technician evens out a piano. A maintenance tool: the app never loads this file.
+// technician evens out a piano. Basses are also tuned: every note and touch level gets a correction in cents (tune).
+// A maintenance tool: the app never loads this file.
 //
-// Run it after building an instrument again with tools/build-from-names.ps1 (that writes zones.json without levels).
+// Run it after building an instrument again with the build scripts in tools/ (they write zones.json without levels).
 // From the app page's console: const { levelZones } = await import('/samples/level-zones.js');
 //                              copy(JSON.stringify(await levelZones('strings-violin')))
 // and save the result as samples/strings-violin/zones.json.
@@ -16,6 +17,7 @@ const TRIM = {
   'strings-tremolo': -2.1, 'strings-pizz': -0.4, harp: -2.3, 'brass-trumpet': -0.7, 'brass-trumpet-muted': -2.1,
   'brass-trombone': 2.3, 'brass-tuba': -2, 'brass-horn': 0, 'brass-section': 2, 'wind-flute': 2.5, 'wind-piccolo': 1.9,
   'wind-clarinet': 0.3, 'wind-oboe': -0.7, 'wind-bassoon': -1.8,
+  'bass-upright': 2.4, 'bass-finger': 0, 'bass-pick': 0,
 };
 const db = (v) => 10 * Math.log10(v + 1e-12);
 const mean = (a, i, j) => { let s = 0, n = 0; for (let k = Math.max(0, i); k < Math.min(j, a.length); k++) { s += a[k]; n++; } return n ? s / n : 0; };
@@ -60,6 +62,34 @@ function loudness(env, hit, offset) {
   return db(m);
 }
 
+// Bass notes: the first 0.4 s, pluck included. That is about as long as most bass notes last.
+function bassLoudness(env) {
+  const on = env.findIndex((e) => e > Math.max(...env) / 30);
+  return db(mean(env, on, on + 20));
+}
+
+// How far a recording is from its written note, in cents: the strongest pitch near each of the first three
+// harmonics while the note rings (0.12-0.6 s, after the pluck has settled). Louder harmonics count more.
+function centsOff(buf, root) {
+  const sr = buf.sampleRate, x = buf.getChannelData(0), s = Math.round(0.12 * sr), f0 = 440 * 2 ** ((root - 69) / 12);
+  const n = Math.min(Math.round(0.48 * sr), x.length - s);
+  const mag = (f) => {
+    let re = 0, im = 0;
+    for (let j = 0; j < n; j += 4) {
+      const v = x[s + j] * (0.5 - 0.5 * Math.cos(2 * Math.PI * j / n)), p = 2 * Math.PI * f * j / sr;
+      re += v * Math.cos(p); im -= v * Math.sin(p);
+    }
+    return Math.hypot(re, im);
+  };
+  let sum = 0, weight = 0;
+  for (const h of [1, 2, 3]) {
+    let best = 0, at = 0;
+    for (let c = -60; c <= 60; c += 2) { const m = mag(f0 * h * 2 ** (c / 1200)); if (m > best) { best = m; at = c; } }
+    sum += at * best; weight += best;
+  }
+  return weight ? sum / weight : 0;
+}
+
 // Some soft bowed notes creep in over half a second or more, so chords arrive late. Skip to where the note
 // has come up to 12 dB under its body; a short fade (the bow catching the string) replaces the creep.
 function startPoint(env) {
@@ -74,15 +104,16 @@ export async function levelZones(dir, { trim = TRIM[dir] ?? 0 } = {}) {
   const base = new URL(`./${dir}/`, import.meta.url).href;
   const map = await (await fetch(`${base}zones.json`, { cache: 'no-store' })).json();
   const ctx = window.Tone.getContext().rawContext;
-  const zones = map.zones, plucked = /pizz|harp/.test(dir);
+  const zones = map.zones, plucked = /pizz|harp/.test(dir), bass = dir.startsWith('bass-');
   const info = new Array(zones.length);
   let next = 0;
   await Promise.all([...Array(6)].map(async () => {
     while (next < zones.length) {
       const i = next++, z = zones[i];
       const buf = await ctx.decodeAudioData(await (await fetch(base + z.f)).arrayBuffer());
-      const env = envelope(buf), short = z.art === 'short', offset = short || plucked ? 0 : startPoint(env);
-      info[i] = { short, offset, lvl: loudness(env, short || plucked, offset) + 20 * Math.log10(z.amp ?? 1) };
+      const env = envelope(buf), short = z.art === 'short', offset = short || plucked || bass ? 0 : startPoint(env);
+      const lvl = bass ? bassLoudness(env) : loudness(env, short || plucked, offset);
+      info[i] = { short, offset, lvl: lvl + 20 * Math.log10(z.amp ?? 1), cents: bass ? centsOff(buf, z.root) : 0 };
     }
   }));
   // Anchor: today's level of a confident touch (velocity 100), so songs keep their balance.
@@ -93,13 +124,15 @@ export async function levelZones(dir, { trim = TRIM[dir] ?? 0 } = {}) {
   const mx = mean(main.map(({ z }) => z.root), 0, 1e9), my = mean(main.map(({ i }) => i.lvl), 0, 1e9);
   let sxy = 0, sxx = 0;
   main.forEach(({ z, i }) => { sxy += (z.root - mx) * (i.lvl - my); sxx += (z.root - mx) ** 2; });
-  const slope = Math.max(0, Math.min(0.15, sxx ? sxy / sxx : 0));
+  const slope = bass ? 0 : Math.max(0, Math.min(0.15, sxx ? sxy / sxx : 0));
   zones.forEach((z, k) => {
     const i = info[k];
-    // The sampler's velocity curve makes soft notes quieter; softer layers sit just a little lower again.
-    const layer = -6 * ((100 - (z.vl + z.vh) / 2) / 127);
+    // The sampler's velocity curve makes soft notes quieter; softer layers sit just a little lower again
+    // (less so on the basses: bass lines keep crossing between layers, so the curve alone carries the touch).
+    const layer = -(bass ? 3 : 6) * ((100 - (z.vl + z.vh) / 2) / 127);
     const target = anchor + slope * (z.root - mid) + (z.vh - z.vl > 120 ? 0 : layer) + (i.short ? 1 : 0);
     z.amp = +((z.amp ?? 1) * 10 ** ((target - i.lvl) / 20)).toFixed(3);
+    if (bass) z.tune = -Math.round(median(info.filter((_, n) => zones[n].root === z.root && zones[n].vl === z.vl).map((o) => o.cents)));
     if (i.offset) { z.offset = i.offset; z.fade = 0.06; }
   });
   return map;
