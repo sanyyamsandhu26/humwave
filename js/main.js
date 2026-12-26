@@ -7,6 +7,7 @@ import { celebrate } from './fx.js';
 import { History, saveVersion, maybeAutoVersion, initVersions, listVersions, getVersion, deleteVersion, saveTake, listTakes, takeSamples, timeAgo } from './history.js';
 import { DEFAULT_SOUND } from './audio/fxchain.js';
 import { player } from './audio/player.js';
+import { SoundKeeper } from './audio/wake.js';
 import { midiOut } from './audio/midiout.js';
 import { isSoundfontLoaded, loadSoundfont } from './audio/soundfont.js';
 import { isSampleSetLoaded, loadSampleSet } from './audio/sampler.js';
@@ -1283,6 +1284,12 @@ initVersions();
 renderHistoryUi();
 preload(inst());
 requestAnimationFrame(vizLoop);
+// After a call, a locked screen or a sleeping computer: bring the sound back.
+new SoundKeeper({
+  ctx: window.Tone.getContext().rawContext,
+  wanted: () => player.mode !== 'stopped' || songLoading || rt.playingOpt !== -1 || rt.rec === 'countin' || rt.rec === 'recording',
+  reload: () => { flushSave(); location.reload(); },
+});
 
 // Small hook for automated checks.
 window.humwave = { state, rt, player, buildFromPrompt, composeFromPrompt, wandOptions, analyse, detectMelody, detectBeats, keepOption, runWand, buildMidi, renderAudio, encodeWav, stemEvents };
