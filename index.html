@@ -9,6 +9,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icon.svg" />
+  <link rel="stylesheet" href="css/song-deck.css" />
   <link rel="stylesheet" href="css/app.css" />
   <link rel="stylesheet" href="css/steps.css" />
   <!-- Audio engine: Tone.js (MIT license) -->
@@ -203,18 +204,37 @@
 
     <!-- Step 4 -->
     <section class="panel wide" id="panel4" data-step="4">
-      <div class="stems-head">
-        <h2><span class="num">4</span> Your stems</h2>
-        <div class="stems-tools">
-          <label class="mini">Section length
-            <select id="sectionBars">
-              <option value="2">2 bars</option>
-              <option value="4" selected>4 bars</option>
-              <option value="8">8 bars</option>
-            </select>
-          </label>
-          <button id="exportMidiBtn" class="btn small">⬇ MIDI</button>
-          <button id="exportWavBtn" class="btn small">⬇ WAV</button>
+      <h2><span class="num">4</span> Your stems</h2>
+      <!-- Song deck: length, band and exports (js/fx.js, css/song-deck.css) -->
+      <div id="songDeck" class="is-empty">
+        <div class="sd-length">
+          <div class="sd-clock"><b>0:00</b><span></span></div>
+          <div class="sd-run" aria-hidden="true"><i></i></div>
+          <fieldset>
+            <legend>Section length</legend>
+            <label class="sd-size" style="--w:5px"><input type="radio" name="sdBars" value="2" /><span class="sd-bars" aria-hidden="true"><i style="--k:0"></i><i style="--k:1"></i><i style="--k:2"></i><i style="--k:3"></i></span>4 × 2 bars</label>
+            <label class="sd-size" style="--w:9px"><input type="radio" name="sdBars" value="4" /><span class="sd-bars" aria-hidden="true"><i style="--k:0"></i><i style="--k:1"></i><i style="--k:2"></i><i style="--k:3"></i></span>4 × 4 bars</label>
+            <label class="sd-size" style="--w:14px"><input type="radio" name="sdBars" value="8" /><span class="sd-bars" aria-hidden="true"><i style="--k:0"></i><i style="--k:1"></i><i style="--k:2"></i><i style="--k:3"></i></span>4 × 8 bars</label>
+          </fieldset>
+          <select id="sectionBars" hidden>
+            <option value="2">2 bars</option>
+            <option value="4" selected>4 bars</option>
+            <option value="8">8 bars</option>
+          </select>
+        </div>
+        <div class="sd-mid">
+          <div class="sd-band" role="group" aria-label="Parts in your song"></div>
+          <p class="sd-say" aria-live="polite"></p>
+        </div>
+        <div class="sd-out">
+          <button id="exportMidiBtn" class="sd-exp" title="Download the notes of every stem, one track each, for FL Studio or any music app">
+            <svg viewBox="0 0 44 34" aria-hidden="true"><rect class="n1" x="9" y="10" width="8" height="4" rx="1.5"/><rect class="n2" x="18" y="14" width="8" height="4" rx="1.5"/><rect class="n3" x="27" y="8" width="8" height="4" rx="1.5"/><path d="M6 22v7a2 2 0 0 0 2 2h28a2 2 0 0 0 2-2v-7"/></svg>
+            <b>MIDI</b><small>the notes</small>
+          </button>
+          <button id="exportWavBtn" class="sd-exp" title="Download the finished song as a WAV file">
+            <svg viewBox="0 0 44 34" aria-hidden="true"><rect class="w-b" style="--k:0" x="4" y="13" width="3" height="8" rx="1.5"/><rect class="w-b" style="--k:1" x="10" y="8" width="3" height="18" rx="1.5"/><rect class="w-b" style="--k:2" x="16" y="3" width="3" height="28" rx="1.5"/><rect class="w-b" style="--k:3" x="22" y="10" width="3" height="14" rx="1.5"/><rect class="w-b" style="--k:4" x="28" y="5" width="3" height="24" rx="1.5"/><rect class="w-b" style="--k:5" x="34" y="11" width="3" height="12" rx="1.5"/><rect class="w-b" style="--k:6" x="40" y="14" width="3" height="6" rx="1.5"/></svg>
+            <b>WAV</b><small>the sound</small>
+          </button>
         </div>
       </div>
       <p class="muted small">Switch each stem on or off per section to build your song. Stems loop to fill each section.</p>
