@@ -34,6 +34,31 @@ const cabFor = (grit) => (grit < 0.15 ? "godmode" : grit < 0.55 ? "even" : "brut
 const BUSES = new WeakMap();
 const busFor = () => BUSES.get(window.Tone.getContext().rawContext);
 
+// Grit's drive curve: the clean sound (a straight line) blended with a distorted copy, more of it as Grit rises.
+const DRIVE_ROOM = 8; // how far above full level a sound can go before the clean part clips
+const DRIVEN = 2; // roughly how much louder the distorted copy is than the clean one at playing level
+function driveBlend(grit) {
+  const wet = Math.min(1, grit * 1.3) * Math.PI / 2;
+  return { clean: Math.cos(wet), driven: Math.sin(wet) };
+}
+function driveCurve(grit) {
+  const { clean, driven } = driveBlend(grit);
+  const k = 25 + grit * 75;
+  const curve = new Float32Array(16385); // odd length, so silence sits exactly on a point and stays silent
+  for (let i = 0; i < curve.length; i++) {
+    const x = (i / 8192 - 1) * DRIVE_ROOM;
+    const c = Math.max(-1, Math.min(1, x));
+    curve[i] = clean * x + driven * (3 + k) * c * (Math.PI / 9) / (Math.PI + k * Math.abs(c));
+  }
+  return curve;
+}
+// The two parts add up fully, which is louder than when they were out of step. Sound levels were set
+// before that was fixed, so this extra is taken off again.
+function blendGain(grit) {
+  const { clean, driven } = driveBlend(grit);
+  return (clean + driven * DRIVEN) / Math.hypot(clean, driven * DRIVEN);
+}
+
 // Effects are only built when first switched on and only wired in while they are on. An effect at zero
 // in the Web Audio graph still costs the full CPU, and measured, a chain with everything idle cost about
 // 22% of a core per stem: four stems were already more than the audio thread could render in time, which
@@ -84,7 +109,7 @@ export class FxChain {
       // Amp pre-stage: tighten the lows and push the mids before the drive, like an overdrive pedal into an amp.
       case 'preTight': return this._n(name, () => new T.Filter({ type: 'highpass', frequency: 20, Q: 0.6 }));
       case 'preMid': return this._n(name, () => new T.Filter({ type: 'peaking', frequency: 720, Q: 0.9, gain: 0 }));
-      case 'drive': return this._n(name, () => new T.Distortion({ distortion: 0.4, oversample: '2x', wet: 0 }));
+      case 'drive': return this._n(name, () => this._buildDrive());
       // Non-amp drive roll-off: steep (24 dB/octave), so distortion sounds warm instead of fizzy.
       case 'driveTone': return this._n(name, () => new T.Filter({ type: 'lowpass', frequency: 20000, Q: 0.6, rolloff: -24 }));
       // A warm mid bump that grows with grit, so driven sounds are full, not thin.
@@ -100,6 +125,26 @@ export class FxChain {
       case 'cabUnit': return this._n(name, () => this._buildCab());
       default: return this.nodes[name];
     }
+  }
+
+  // Drive: a blend of the clean sound and a distorted copy, drawn as one curve. They used to be two separate
+  // paths, but oversampling (which keeps the distortion from sounding harsh) made the distorted one a little
+  // late, and some notes cancelled, by over 20 dB at low Grit. In one curve there is nothing to line up.
+  _buildDrive() {
+    const T = window.Tone;
+    // A curve only covers -1..1, so louder sounds are turned down to fit; the curve turns them back up.
+    const u = { input: new T.Gain(1 / DRIVE_ROOM), output: new T.WaveShaper() };
+    u.output.oversample = '2x';
+    u.dispose = () => { u.input.dispose(); u.output.dispose(); };
+    u.input.connect(u.output);
+    return u;
+  }
+
+  _setDrive(grit) {
+    const u = this.nodes.drive;
+    if (u.grit === grit) return;
+    u.grit = grit;
+    u.output.curve = driveCurve(grit);
   }
 
   // Speaker cabinet for the guitar amp: stand-in filters until the recorded cabinet loads, then only the
@@ -152,8 +197,9 @@ export class FxChain {
     }
     const list = ORDER.filter((k) => want.has(k));
     if (list.join() === this._wired.join()) return;
-    const ins = (k) => (k === 'cabUnit' ? this.nodes.cabUnit.input : this.nodes[k]);
-    const outs = (k) => (k === 'cabUnit' ? this.nodes.cabUnit.output : this.nodes[k]);
+    const UNITS = ['cabUnit', 'drive']; // built from several nodes, with their own way in and out
+    const ins = (k) => (UNITS.includes(k) ? this.nodes[k].input : this.nodes[k]);
+    const outs = (k) => (UNITS.includes(k) ? this.nodes[k].output : this.nodes[k]);
     list.forEach((k) => this._build(k));
     this.input.disconnect();
     this._wired.forEach((k) => { try { outs(k).disconnect(); } catch (e) { /* gone */ } });
@@ -170,7 +216,7 @@ export class FxChain {
     const n = this.nodes;
     const ramp = (param, v) => { if (immediate) param.value = v; else param.rampTo(v, 0.08); };
     if (n.wah) ramp(n.wah.wet, s.wah * 0.9);
-    if (n.drive) { n.drive.distortion = 0.25 + s.grit * 0.75; ramp(n.drive.wet, Math.min(1, s.grit * 1.3)); }
+    if (n.drive) this._setDrive(s.grit);
     if (this.amp) {
       this._setCab(cabFor(s.grit));
       ramp(n.preTight.frequency, 60 + s.grit * 100);
@@ -184,7 +230,7 @@ export class FxChain {
       ramp(n.driveTone.frequency, s.grit > 0 ? 7000 - s.grit * 3200 : 20000);
       ramp(n.body.gain, s.grit * 6);
     }
-    if (n.driveTrim) ramp(n.driveTrim.gain, Math.pow(10, (-s.grit * 13) / 20));
+    if (n.driveTrim) ramp(n.driveTrim.gain, Math.pow(10, (-s.grit * 13) / 20) / blendGain(s.grit));
     if (n.chorus) ramp(n.chorus.wet, s.chorus * 0.8);
     if (n.phaser) ramp(n.phaser.wet, s.phaser * 0.8);
     if (n.wobble) ramp(n.wobble.depth, s.lofi * 0.12);
