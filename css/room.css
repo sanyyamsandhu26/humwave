@@ -1,0 +1,52 @@
+/* ===================== The Room =====================
+   The light behind the whole page, drawn by the "Living interface" block in js/fx.js.
+   idle       curtains of light in the picked instrument family's colour, drifting slowly
+   pick       a new family re-lights the room from the point you clicked
+   playing    each curtain is lifted by its own part of the sound; a kick sends a shockwave up the page,
+              and every panel's edge lights as the wave passes it
+   recording  the room turns cyan from the Record orb outward and follows your voice
+   CPU budget: one small canvas stretched by the graphics card; CSS here moves only transform and opacity. */
+.room { position: fixed; inset: -40px; z-index: -2; pointer-events: none; overflow: hidden; background: #07080d;
+  transition: transform .9s cubic-bezier(.2, .7, .2, 1); }
+.room-light { position: absolute; inset: -4%; width: 108%; height: 108%; animation: room-drift 38s ease-in-out infinite alternate; }
+@keyframes room-drift { from { transform: translate3d(-1.6%, -1%, 0) scale(1.02); } to { transform: translate3d(1.6%, 1.4%, 0) scale(1.07); } }
+.room-stars { position: absolute; inset: 0; z-index: 1; opacity: .55;
+  background:
+    radial-gradient(circle at 23px 41px, #fff 0 .8px, transparent 1.4px) 0 0 / 211px 197px,
+    radial-gradient(circle at 131px 88px, #cfe9ff 0 1.1px, transparent 1.8px) 0 0 / 307px 281px,
+    radial-gradient(circle at 67px 163px, #e6d4ff 0 .7px, transparent 1.3px) 0 0 / 173px 229px;
+  -webkit-mask: linear-gradient(#000, transparent 78%); mask: linear-gradient(#000, transparent 78%); }
+
+/* The live levels (written by fx.js) stay on the element that uses them. If they were inherited, each music
+   frame would restyle everything inside it too. */
+@property --lvl { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --bass { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --b0 { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --b1 { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --b2 { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --b3 { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --b4 { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --b5 { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --b6 { syntax: '<number>'; inherits: false; initial-value: 0; }
+
+/* Glass panels: clear enough to see the room through, dark enough to read on. */
+.panel { --muted: #a6abc4; background: linear-gradient(160deg, rgba(22, 27, 44, .8), rgba(10, 12, 21, .84)); border-color: rgba(140, 150, 190, .2);
+  box-shadow: 0 20px 50px -30px rgba(0, 0, 0, .9), inset 0 1px 0 rgba(255, 255, 255, .06); }
+
+/* The edge a shockwave lights up. fx.js runs its opacity; at rest it is dark. */
+.panel::before { content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; padding: 1.5px; z-index: 0;
+  background: linear-gradient(to top, #fff, var(--cyan) 18%, var(--violet) 60%, transparent);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  opacity: 0; }
+
+/* The next step's panel: a steady lit edge, and a breathing halo on its number. */
+.panel.is-next { border-color: rgba(94, 242, 255, .5); box-shadow: 0 20px 50px -30px rgba(0, 0, 0, .9), 0 0 34px -6px rgba(94, 242, 255, .28), inset 0 1px 0 rgba(255, 255, 255, .1); }
+.panel.is-next .num { position: relative; }
+.panel.is-next .num::after { content: ''; position: absolute; inset: -5px; border-radius: 50%; border: 1.5px solid var(--cyan); animation: room-next 2.4s cubic-bezier(.2, .7, .3, 1) infinite; }
+@keyframes room-next { from { transform: scale(.8); opacity: .9; } 70%, to { transform: scale(1.7); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .room { transition: none; transform: none !important; }
+  .room-light, .panel.is-next .num::after { animation: none !important; }
+  .panel.is-next .num::after { opacity: .6; }
+}
