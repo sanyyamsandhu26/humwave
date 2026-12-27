@@ -27,7 +27,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .fatal { background: #4a1020; color: #ffd0dc; padding: 12px 16px; text-align: center; }
 
 /* Top bar */
-.topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 16px; padding: 10px 18px; background: rgba(7, 8, 13, 0.85); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 16px; padding: 10px 18px; background: rgba(7, 8, 13, 0.975); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .brand { display: flex; align-items: center; gap: 12px; }
 .logo { font-weight: 600; letter-spacing: 4px; color: var(--cyan); text-shadow: 0 0 14px rgba(94, 242, 255, 0.55); }
 .project-name { background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 4px 8px; width: 170px; color: var(--muted); }
@@ -69,7 +69,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* Layout */
 .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; padding: 14px 18px 40px; }
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px; backdrop-filter: blur(8px); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
 .panel.wide { grid-column: 1 / -1; }
 .panel.focus { border-color: rgba(94, 242, 255, 0.45); box-shadow: 0 0 0 1px rgba(94, 242, 255, 0.15), 0 0 30px rgba(94, 242, 255, 0.07); }
 .panel h2 { margin: 0 0 12px; font-size: 16px; font-weight: 500; display: flex; align-items: center; gap: 10px; }
@@ -492,42 +492,15 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.6); box-shad
 @media (prefers-reduced-motion: reduce) { .cat .glyph, .cat::after, .cat { animation: none !important; } }
 
 /* ===================== Living interface =====================
-   The page reacts to the music (--lvl, --bass, --b0..--b6 from js/fx.js) and to the pointer (--px, --py). */
-:root { --lvl: 0; --bass: 0; --px: 0; --py: 0; }
-body { background: transparent; } /* the sky layers live behind body; the page colour stays on <html> */
-
-/* Aurora sky: three slow colour clouds that drift, lean toward the pointer and flare with the beat. */
-body::before {
-  content: ''; position: fixed; inset: -20%; z-index: -2; pointer-events: none;
-  background:
-    radial-gradient(38% 32% at 22% 18%, rgba(94, 242, 255, calc(.16 + var(--lvl) * .22)), transparent 70%),
-    radial-gradient(34% 30% at 80% 12%, rgba(185, 140, 255, calc(.18 + var(--lvl) * .2)), transparent 70%),
-    radial-gradient(40% 34% at 60% 85%, rgba(255, 79, 139, calc(.08 + var(--bass) * .3)), transparent 70%);
-  transform: translate(calc(var(--px) * -40px), calc(var(--py) * -30px)) scale(calc(1 + var(--bass) * .04));
-  animation: aurora-drift 26s ease-in-out infinite alternate;
-}
-@keyframes aurora-drift { 0% { background-position: 0 0, 0 0, 0 0; rotate: 0deg; } 50% { rotate: 4deg; } 100% { background-position: 8% 6%, -6% 4%, 4% -8%; rotate: -3deg; } }
-
-/* Neon horizon grid: a perspective floor that scrolls toward you, faster and brighter while music plays. */
-body::after {
-  content: ''; position: fixed; left: -50%; right: -50%; bottom: -10vh; height: 55vh; z-index: -1; pointer-events: none;
-  background:
-    linear-gradient(to top, rgba(94, 242, 255, calc(.10 + var(--bass) * .25)) 1px, transparent 1px) 0 0 / 100% 48px,
-    linear-gradient(to right, rgba(185, 140, 255, calc(.08 + var(--lvl) * .2)) 1px, transparent 1px) 0 0 / 64px 100%;
-  transform: perspective(380px) rotateX(62deg) translateX(calc(var(--px) * -30px));
-  transform-origin: 50% 100%;
-  mask: linear-gradient(to top, #000 10%, transparent 85%);
-  animation: grid-run 4s linear infinite;
-  opacity: .55;
-}
-.is-playing body::after, html.is-playing body::after { animation-duration: 1.6s; opacity: .85; }
-@keyframes grid-run { to { background-position: 0 48px, 0 0; } }
+   The page reacts to the music (--lvl, --bass, --b0..--b6 from js/fx.js). The light behind it is in room.css. */
+:root { --lvl: 0; --bass: 0; }
+body { background: transparent; } /* the room lives behind body; the page colour stays on <html> */
 
 /* Logo: liquid gradient text that shimmers and kicks with the bass. */
 .logo { font-weight: 800; letter-spacing: 5px; color: transparent; text-shadow: none;
   background: linear-gradient(100deg, #5ef2ff 0%, #b98cff 30%, #ff4f8b 55%, #ffb35c 75%, #5ef2ff 100%) 0 0 / 250% 100%;
   -webkit-background-clip: text; background-clip: text; animation: logo-flow 8s linear infinite;
-  filter: drop-shadow(0 0 calc(6px + var(--bass) * 16px) rgba(94, 242, 255, calc(.35 + var(--bass) * .5)));
+  filter: drop-shadow(0 0 8px rgba(94, 242, 255, .45));
   transform: scale(calc(1 + var(--bass) * .06)); transform-origin: left center; display: inline-block; }
 .logo b { font-weight: 300; }
 .logo:hover { letter-spacing: 8px; text-shadow: none; animation-duration: 2s; }
@@ -546,19 +519,11 @@ html:not(.is-playing) .live-eq i:nth-child(n) { animation-delay: calc(var(--i, 0
 
 /* Glass panels with a slow-turning neon edge; the edge glows with the music while it plays. */
 .panel { background: linear-gradient(160deg, rgba(24, 30, 48, .78), rgba(12, 14, 24, .72)); border-color: rgba(120, 130, 170, .16);
-  box-shadow: 0 20px 50px -30px rgba(0, 0, 0, .9), inset 0 1px 0 rgba(255, 255, 255, .05), 0 0 calc(var(--lvl) * 36px) rgba(94, 242, 255, calc(var(--lvl) * .18)); }
-.panel::before { content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; padding: 1px; z-index: 0;
-  background: conic-gradient(from var(--edge-turn, 0deg), transparent 0 70%, rgba(94, 242, 255, .7) 80%, rgba(185, 140, 255, .7) 88%, transparent 96%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
-  opacity: calc(.25 + var(--lvl) * .75); animation: edge-turn 9s linear infinite; }
-@property --edge-turn { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
-@keyframes edge-turn { to { --edge-turn: 360deg; } }
-.panel:nth-child(2n)::before { animation-duration: 12s; animation-direction: reverse; }
+  box-shadow: 0 20px 50px -30px rgba(0, 0, 0, .9); } /* the final glass and the edge light are in room.css */
 
-/* Section headings: the step number is a glowing orb that pulses gently. */
+/* Section headings: the step number is a glowing orb. */
 .panel h2 { font-weight: 600; letter-spacing: .3px; }
-.num { background: radial-gradient(circle at 35% 30%, rgba(94, 242, 255, .5), rgba(94, 242, 255, .08) 70%); box-shadow: 0 0 12px rgba(94, 242, 255, .45), inset 0 0 6px rgba(94, 242, 255, .4); font-weight: 700; animation: orb 3.2s ease-in-out infinite; }
-@keyframes orb { 50% { box-shadow: 0 0 20px rgba(94, 242, 255, .75), inset 0 0 8px rgba(94, 242, 255, .6); } }
+.num { background: radial-gradient(circle at 35% 30%, rgba(94, 242, 255, .5), rgba(94, 242, 255, .08) 70%); box-shadow: 0 0 12px rgba(94, 242, 255, .45), inset 0 0 6px rgba(94, 242, 255, .4); font-weight: 700; }
 
 /* Step pills read as a progress track: done steps fill with light. */
 .steps { position: relative; }

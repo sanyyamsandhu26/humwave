@@ -235,51 +235,304 @@ document.addEventListener('animationend', (e) => {
 });
 
 // ---------- Living interface: the whole page breathes with the music ----------
-// Reads the master bus analysers while something plays and sets CSS variables the styles react to:
-//   --lvl   overall loudness (0..1)        --bass  low end (kick/808) punch (0..1)
-//   --b0..--b6  seven equaliser bands for the header meter
-// and --px/--py: where the pointer is (for the parallax background). Idle costs nothing.
+// Reads the master bus analysers while something plays and feeds two things:
+//   1. the CSS variables --lvl (loudness), --bass (kick / 808) and --b0..--b6 (seven bands), all 0..1.
+//      They are written only on the elements whose styles use them. Writing them on <html>, as this did
+//      before, made the browser restyle the whole page on every frame, right next to the audio work.
+//   2. the Room: the light behind the page (css/room.css). It takes the colour of the picked instrument
+//      family, re-lights from the point you clicked, turns cyan while the mic listens, and sends a
+//      shockwave up through the panels on kicks.
+// One loop at 30 fps (15 while recording). It stops completely when nothing moves.
 const root = document.documentElement;
-const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let lvl = 0, bass = 0;
 const bands = new Array(7).fill(0);
-function liveFrame() {
+
+// Finds the rules that use the live variables, so a new stylesheet needs no change here.
+const liveFeed = (() => {
+  const USES = /var\(\s*(--(?:lvl|bass|b[0-6]))\b/g;
+  const last = new WeakMap();
+  let rules = [], sheets = -1, hits = [], tick = 0, pseudo = null;
+  function collect(list) {
+    for (const r of list) {
+      if (r.selectorText) {
+        const vars = new Set([...r.cssText.matchAll(USES)].map((m) => m[1]));
+        // A pseudo-element can't be written to, so its element is; hover states are dropped so the value is ready in time.
+        if (vars.size) rules.push({ sel: r.selectorText.replace(/::[\w-]+|:(?:hover|active|focus-visible|focus)\b/g, ''), vars, full: r.selectorText });
+      } else if (r.cssRules && r.type !== CSSRule.KEYFRAMES_RULE) collect(r.cssRules);
+    }
+  }
+  return (values) => {
+    if (sheets !== document.styleSheets.length) {
+      sheets = document.styleSheets.length; rules = []; tick = 0;
+      for (const sh of document.styleSheets) { try { collect(sh.cssRules); } catch (e) { /* another site's stylesheet */ } }
+      // room.css declares these variables as not inherited, so a write to a big element leaves its children
+      // alone. Only the ::before / ::after that use them ask for the value.
+      if (document.adoptedStyleSheets) {
+        if (!pseudo) { pseudo = new CSSStyleSheet(); document.adoptedStyleSheets = [...document.adoptedStyleSheets, pseudo]; }
+        pseudo.replaceSync(rules.filter((r) => r.full.includes('::')).map((r) => `${r.full} { ${[...r.vars].map((v) => `${v}: inherit;`).join(' ')} }`).join('\n'));
+      }
+    }
+    if (tick++ % 8 === 0) {
+      const map = new Map();
+      for (const { sel, vars } of rules) {
+        let els = [];
+        try { els = document.querySelectorAll(sel); } catch (e) { /* a selector this can't simplify */ }
+        for (const n of els) { if (!map.has(n)) map.set(n, new Set()); vars.forEach((v) => map.get(n).add(v)); }
+      }
+      hits = [...map];
+    }
+    for (const [n, vars] of hits) {
+      let seenVals = last.get(n);
+      if (!seenVals) last.set(n, seenVals = {});
+      for (const v of vars) if (seenVals[v] !== values[v]) n.style.setProperty(v, seenVals[v] = values[v]);
+    }
+  };
+})();
+
+const room = (() => {
+  const wrap = document.createElement('div');
+  wrap.className = 'room';
+  wrap.setAttribute('aria-hidden', 'true');
+  wrap.innerHTML = '<div class="room-stars"></div><canvas class="room-light"></canvas>';
+  document.body.prepend(wrap);
+  const cv = wrap.querySelector('canvas');
+  const c = cv.getContext('2d');
+  const LIVE = '#5ef2ff'; // cyan means "live input"
+  const SWEEP = 900;
+  let W = 0, H = 0, t = 40, now = null, next = null, sweep = null;
+  const waves = [];
+
+  // One colour becomes a small set of ready-made light strips: the family colour, and a neighbour hue.
+  function lightOf(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const rgb = [n >> 16, (n >> 8) & 255, n & 255];
+    const far = [185, 140, 255]; // violet ties every family to the rest of the interface
+    const mix = rgb.map((v, i) => Math.round(v * 0.45 + far[i] * 0.55));
+    const strip = (col) => {
+      const s = document.createElement('canvas');
+      s.width = 1; s.height = 128;
+      const x = s.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 128);
+      g.addColorStop(0, `rgba(${col},0)`); g.addColorStop(0.62, `rgba(${col},.42)`);
+      g.addColorStop(0.86, `rgba(${col},1)`); g.addColorStop(1, `rgba(${col},0)`);
+      x.fillStyle = g; x.fillRect(0, 0, 1, 128);
+      return s;
+    };
+    return { hex, rgb: rgb.join(), a: strip(rgb), b: strip(mix) };
+  }
+
+  // Four curtains of light hang behind the page; each one is lifted by its own part of the sound.
+  function paint(light, k) {
+    c.globalCompositeOperation = 'source-over';
+    c.fillStyle = '#07080d'; c.fillRect(0, 0, W, H);
+    c.globalCompositeOperation = 'lighter';
+    const step = Math.max(2, Math.round(W / 130)); // whole pixels, so strips never overlap into stripes
+    for (let i = 0; i < 4; i++) {
+      const v = k[i];
+      const base = H * (0.34 + i * 0.2), tall = H * (0.34 + v * 0.34);
+      for (let x = 0; x < W; x += step) {
+        const u = x / W * 6.28;
+        const fold = Math.sin(u * (0.8 + i * 0.35) + t * (0.22 + i * 0.05) + i * 2.1) + 0.5 * Math.sin(u * 2.3 - t * 0.31 + i);
+        const fine = 0.72 + 0.28 * Math.sin(u * (2.6 + i * 0.7) + t * 0.6 + fold * 1.4);
+        c.globalAlpha = (0.2 + v * 0.4) * fine;
+        const h = tall * (0.8 + 0.2 * fine);
+        c.drawImage(i % 2 ? light.b : light.a, x, base + fold * H * 0.07 - h * 0.8, step, h);
+      }
+    }
+    // The horizon: a rim of light under the page that swells with the bass.
+    c.globalAlpha = 1;
+    const r = H * (0.5 + k[0] * 0.22);
+    c.save(); c.translate(W / 2, H * 1.04); c.scale(W / H * 1.1, 1);
+    const g = c.createRadialGradient(0, 0, 0, 0, 0, r);
+    g.addColorStop(0, `rgba(${light.rgb},${(0.3 + k[0] * 0.35).toFixed(3)})`); g.addColorStop(1, `rgba(${light.rgb},0)`);
+    c.fillStyle = g; c.fillRect(-r, -r, r * 2, r); c.restore();
+    // Shockwaves rise from the horizon.
+    for (const w of waves) {
+      c.globalAlpha = (1 - w.p) * 0.5 * w.v; c.strokeStyle = `rgb(${light.rgb})`; c.lineWidth = 2 + w.p * H * 0.05;
+      c.beginPath(); c.ellipse(W / 2, H * 1.04, W * 0.95 * w.p + 1, H * 1.15 * w.p + 1, 0, Math.PI, Math.PI * 2); c.stroke();
+    }
+    c.globalAlpha = 1;
+  }
+
+  function size() {
+    const w = Math.max(160, Math.round(innerWidth / 4)), h = Math.max(120, Math.round(innerHeight / 4));
+    if (w === W && h === H) return;
+    W = cv.width = w; H = cv.height = h;
+  }
+
+  function draw(dt) {
+    size();
+    if (!now) return;
+    t += dt * (0.8 + lvl * 2.2);
+    for (let i = waves.length - 1; i >= 0; i--) { waves[i].p += dt / 0.75; if (waves[i].p >= 1) waves.splice(i, 1); }
+    const k = [bass, (bands[1] + bands[2]) / 2, (bands[3] + bands[4]) / 2, (bands[5] + bands[6]) / 2].map((v) => 0.3 + v * 0.7);
+    paint(now, k);
+    if (!sweep) return;
+    sweep.p = Math.min(1, sweep.p + dt * 1000 / SWEEP);
+    const e = 1 - Math.pow(1 - sweep.p, 3), R = Math.hypot(W, H) * e + 1;
+    const x = sweep.x * W, y = sweep.y * H;
+    c.save(); c.beginPath(); c.arc(x, y, R, 0, 6.29); c.clip(); paint(next, k); c.restore();
+    c.globalCompositeOperation = 'lighter'; c.globalAlpha = 1 - e; c.strokeStyle = `rgb(${next.rgb})`; c.lineWidth = H * 0.05;
+    c.beginPath(); c.arc(x, y, R, 0, 6.29); c.stroke(); c.globalAlpha = 1;
+    if (sweep.p >= 1) { now = next; next = sweep = null; }
+  }
+
+  // Re-light the room in a new colour, spreading from a point on the screen.
+  function light(hex, x, y) {
+    if (!/^#[0-9a-f]{6}$/i.test(hex) || (next || now || {}).hex === hex) return;
+    if (!now || reduce.matches) { now = lightOf(hex); next = sweep = null; draw(0); return; }
+    if (next) now = next;
+    next = lightOf(hex); sweep = { x: x / innerWidth, y: y / innerHeight, p: 0 };
+    wake();
+  }
+
+  // A kick: a wave on the canvas, and each panel's edge lights up as the wave reaches it.
+  // At least 0.4 s apart, so nothing ever flashes more than three times a second.
+  let lastKick = 0;
+  function kick(v, ms) {
+    if (ms - lastKick < 400) return;
+    lastKick = ms;
+    waves.push({ p: 0, v });
+    for (const p of document.querySelectorAll('.panel')) {
+      const r = p.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > innerHeight) continue;
+      const far = Math.max(0, innerHeight - r.bottom) / innerHeight;
+      p.animate([{ opacity: v }, { opacity: 0 }], { duration: 480, delay: far * 600, easing: 'ease-out', pseudoElement: '::before' });
+    }
+  }
+  addEventListener('resize', () => draw(0), { passive: true });
+  return { wrap, light, draw, kick, LIVE, busy: () => !!sweep || waves.length > 0 };
+})();
+
+// When does the kick drum hit? The song's own notes say so exactly. (Listening for it fails under a held
+// 808, which keeps the low end full.) Previews and single stems have no song position, so there a jump in
+// the low end counts instead. Returns how hard the kick hit since the last frame, or 0.
+const kickNow = (() => {
+  let kicks = [], readAt = -1e9, before = null, slow = 0;
+  function read() {
+    const { state, stemEvents } = window.humwave;
+    const solo = state.stems.some((s) => s.solo);
+    kicks = [];
+    for (const s of state.stems) {
+      if (s.role !== 'drums' || (solo ? !s.solo : s.muted)) continue;
+      for (const e of stemEvents(s, state.project)) if (e.m === 35 || e.m === 36) kicks.push(e);
+    }
+  }
+  return (B, ms) => {
+    const jump = B - slow;
+    slow += jump * 0.18;
+    const player = window.humwave.player;
+    if (player.mode !== 'song') { before = null; return jump > 0.07 && B > 0.3 ? Math.min(1, 0.45 + jump * 2.5) : 0; }
+    if (ms - readAt > 1000) { read(); readAt = ms; } // muting or editing a stem changes the answer
+    const tr = player.transport();
+    if (tr.state !== 'started') return 0;
+    const at = tr.getTicksAtTime(window.Tone.immediate()) / tr.PPQ; // what is heard now, not what is scheduled
+    // Look back to the last frame (or to bar 1 if the song looped), but never further than 0.12 s: after a
+    // stall, a late wave looks worse than none.
+    const from = Math.max(at - 0.12 * tr.bpm.value / 60, before !== null && before < at ? before : -0.01);
+    before = at;
+    let hit = 0;
+    for (const k of kicks) if (k.t > from && k.t <= at) hit = Math.max(hit, k.v);
+    return hit;
+  };
+})();
+
+let looping = false, lastFrame = 0, punch = 0;
+function isPlaying() {
   const p = window.humwave && window.humwave.player;
-  const playing = p && p.mode && p.mode !== 'stopped' && p._master;
+  return !!(p && p.mode && p.mode !== 'stopped' && p._master);
+}
+const recBtnEl = document.getElementById('recBtn');
+const isRecording = () => !!recBtnEl && recBtnEl.classList.contains('recording');
+function liveFrame(ms) {
+  if (!looping) return;
+  requestAnimationFrame(liveFrame);
+  const rec = isRecording();
+  if (ms - lastFrame < (rec ? 62 : 29)) return;
+  const dt = Math.min(0.1, (ms - lastFrame) / 1000);
+  lastFrame = ms;
+  const playing = isPlaying();
   let L = 0, B = 0;
   if (playing) {
     try {
-      const wave = p._master.wave.getValue();
+      const m = window.humwave.player._master;
+      const wave = m.wave.getValue();
       let s = 0;
       for (let i = 0; i < wave.length; i++) s += wave[i] * wave[i];
       L = Math.min(1, Math.sqrt(s / wave.length) * 1.8);
-      const fft = p._master.fft.getValue(); // dB values, 128 bins
+      const fft = m.fft.getValue(); // dB values
       const norm = (db) => Math.max(0, Math.min(1, (db + 90) / 70));
       B = norm((fft[1] + fft[2] + fft[3]) / 3);
       const edges = [1, 3, 6, 11, 20, 36, 64, 127];
       for (let k = 0; k < 7; k++) {
-        let m = -140;
-        for (let i = edges[k]; i < edges[k + 1]; i++) m = Math.max(m, fft[i]);
-        bands[k] += (norm(m) - bands[k]) * 0.45;
+        let top = -140;
+        for (let i = edges[k]; i < edges[k + 1]; i++) top = Math.max(top, fft[i]);
+        bands[k] += (norm(top) - bands[k]) * 0.6;
       }
+      const hit = kickNow(B, ms);
+      if (hit && !rec) room.kick(hit, ms);
+      punch = Math.max(hit, punch * 0.8);
+      B = B * 0.45 + punch * 0.55; // a held bass note glows, a kick jumps
     } catch (e) { /* analysers not ready */ }
-  } else bands.forEach((v, k) => { bands[k] = v * 0.85; });
-  lvl += (L - lvl) * (L > lvl ? 0.5 : 0.12);
-  bass += (B - bass) * (B > bass ? 0.6 : 0.15);
-  root.style.setProperty('--lvl', lvl.toFixed(3));
-  root.style.setProperty('--bass', bass.toFixed(3));
-  bands.forEach((v, k) => root.style.setProperty(`--b${k}`, v.toFixed(3)));
-  root.classList.toggle('is-playing', !!playing);
+  } else { punch = 0; bands.forEach((v, k) => { bands[k] = v * 0.72; }); }
+  if (rec) { // the room follows your voice, not the backing track
+    const meter = document.getElementById('meterFill');
+    const mic = Math.min(1, (parseFloat(meter && meter.style.width) || 0) / 100);
+    B = mic; bands.forEach((v, k) => { bands[k] = v + (mic * (1 - k * 0.09) - v) * 0.5; });
+  }
+  lvl += (L - lvl) * (L > lvl ? 0.75 : 0.23);
+  bass += (B - bass) * (B > bass ? 0.84 : 0.28);
+  const rest = !playing && !rec && !room.busy() && lvl < 0.005 && bass < 0.005 && Math.max(...bands) < 0.005;
+  if (rest) { lvl = bass = 0; bands.fill(0); looping = false; }
+  const values = { '--lvl': lvl.toFixed(2), '--bass': bass.toFixed(2) };
+  bands.forEach((v, k) => { values[`--b${k}`] = v.toFixed(2); });
+  root.classList.toggle('is-playing', playing);
+  liveFeed(values);
+  room.draw(dt);
+}
+function wake() {
+  if (looping || reduce.matches) return;
+  looping = true;
+  lastFrame = performance.now() - 33;
   requestAnimationFrame(liveFrame);
 }
-if (!reduced) requestAnimationFrame(liveFrame);
+// The player has no "started" event to listen to here, so a light check eight times a second wakes the loop.
+setInterval(() => { if (!looping && (isPlaying() || isRecording())) wake(); }, 125);
+
+// What lights the room: the picked instrument family, or the mic while it listens.
+(function roomLight() {
+  const cats = document.getElementById('categories');
+  if (!cats) return;
+  let px = innerWidth / 2, py = innerHeight, at = -1e9;
+  document.addEventListener('pointerdown', (e) => { px = e.clientX; py = e.clientY; at = performance.now(); }, true);
+  const middle = (n) => { const r = n.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  function sync() {
+    if (isRecording()) { room.light(room.LIVE, ...middle(recBtnEl)); return; }
+    const cat = cats.querySelector('.cat.active');
+    if (!cat) return;
+    const from = performance.now() - at < 1500 ? [px, py] : middle(cat);
+    room.light(getComputedStyle(cat).getPropertyValue('--accent').trim(), ...from);
+  }
+  new MutationObserver(sync).observe(cats, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+  if (recBtnEl) new MutationObserver(sync).observe(recBtnEl, { attributes: true, attributeFilter: ['class'] });
+  sync();
+
+  // The panel of the next step wears the travelling light, so the eye lands on what to do next.
+  const pills = [...document.querySelectorAll('.step-pill')];
+  const mark = () => {
+    const a = pills.find((p) => p.classList.contains('active'));
+    document.querySelectorAll('.panel[data-step]').forEach((p) => p.classList.toggle('is-next', !!a && p.dataset.step === a.dataset.step));
+  };
+  pills.forEach((p) => new MutationObserver(mark).observe(p, { attributes: true, attributeFilter: ['class'] }));
+  mark();
+})();
+
+// The room leans away from the pointer. One element moves, and only while the pointer does.
 let ptrQueued = false;
 window.addEventListener('pointermove', (e) => {
-  if (ptrQueued || reduced) return;
+  if (ptrQueued || reduce.matches || e.pointerType === 'touch') return;
   ptrQueued = true;
   requestAnimationFrame(() => {
-    root.style.setProperty('--px', (e.clientX / innerWidth - 0.5).toFixed(3));
-    root.style.setProperty('--py', (e.clientY / innerHeight - 0.5).toFixed(3));
+    room.wrap.style.transform = `translate3d(${((0.5 - e.clientX / innerWidth) * 36).toFixed(1)}px, ${((0.5 - e.clientY / innerHeight) * 26).toFixed(1)}px, 0)`;
     ptrQueued = false;
   });
 }, { passive: true });
