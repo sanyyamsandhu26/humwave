@@ -1274,6 +1274,7 @@ function wire() {
     toggleSong();
   });
   mic.onlevel = (lv) => { $('meterFill').style.width = `${Math.min(100, lv * 400)}%`; };
+  mic.onlost = () => toast('The microphone was disconnected. What you recorded until then is kept.', true, 6000);
   window.addEventListener('resize', () => { renderOptions(); renderStems(); });
 }
 
