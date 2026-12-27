@@ -1,0 +1,139 @@
+/* ===================== Song deck =====================
+   The head of step 4: how long the song is, which parts of the band are in it, and the way out.
+   Drawn by the "Song deck" block in js/fx.js, which only reads the app's state and presses its own buttons.
+   length    a clock that runs while the song plays, and three sizes drawn as four sections growing
+   band      five parts. Lit = in the song, with a dot per section it plays in. Dashed = missing: tap to get ideas.
+   exports   MIDI drops notes into a tray, WAV prints a waveform; both show working, ready and failed
+   Every rule starts from #songDeck because this file loads before app.css. Motion is transform and opacity only. */
+#songDeck { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px 26px; align-items: center; margin: 14px 0 16px; padding: 14px 16px;
+  border: 1px solid var(--line2); border-radius: 18px; background: linear-gradient(120deg, rgba(94, 242, 255, .05), rgba(13, 16, 24, .75) 34%, rgba(185, 140, 255, .06)); --soft: #a9aec6; }
+
+/* ---- length ---- */
+#songDeck .sd-length { display: grid; gap: 9px; }
+#songDeck .sd-clock { display: flex; align-items: baseline; gap: 10px; }
+#songDeck .sd-clock b { font-size: 32px; line-height: 1; font-weight: 600; letter-spacing: -.5px; font-variant-numeric: tabular-nums; min-width: 2.2em; }
+#songDeck .sd-clock span { font-size: 13px; color: var(--soft); font-variant-numeric: tabular-nums; }
+#songDeck .sd-run { height: 3px; border-radius: 3px; background: var(--line2); overflow: hidden; }
+#songDeck .sd-run i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--violet), var(--cyan)); transform: scaleX(0); transform-origin: left; }
+#songDeck.is-running .sd-run i { transition: transform .2s linear; }
+#songDeck fieldset { display: flex; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+#songDeck legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#songDeck .sd-size { position: relative; flex: 1; display: grid; justify-items: center; gap: 5px; padding: 8px 12px 6px; border: 1px solid var(--line2); border-radius: 11px;
+  background: rgba(7, 8, 13, .55); color: var(--soft); font-size: 13px; white-space: nowrap; cursor: pointer; transition: border-color .2s, color .2s, background-color .2s; }
+#songDeck .sd-size input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+/* Four sections: closed up when resting, pulled apart like an accordion on hover, snapping wide when chosen. */
+#songDeck .sd-bars { display: flex; gap: 2px; height: 12px; }
+#songDeck .sd-bars i { width: var(--w); border-radius: 2.5px; background: currentColor; opacity: .55; transition: transform .4s var(--spring), opacity .2s; }
+#songDeck .sd-size:hover { color: var(--text); border-color: var(--cyan); }
+#songDeck .sd-size:hover .sd-bars i { transform: translateX(calc((var(--k) - 1.5) * 2.4px)); }
+#songDeck .sd-size:has(:checked) { color: var(--cyan); border-color: var(--cyan); background: var(--cyan-dim); }
+#songDeck .sd-size:has(:checked) .sd-bars i { opacity: 1; }
+#songDeck .sd-size:has(:focus-visible) { outline: 2px solid var(--cyan); outline-offset: 2px; }
+#songDeck .sd-size.just .sd-bars i { animation: sd-stretch .55s calc(var(--k) * 55ms) var(--spring) backwards; }
+@keyframes sd-stretch { from { transform: scaleX(.2); } }
+
+/* ---- band ---- */
+#songDeck .sd-mid { min-width: 0; }
+#songDeck .sd-band { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+#songDeck .sd-part { --p: var(--cyan); position: relative; display: grid; justify-items: center; align-content: start; gap: 3px; min-width: 0; padding: 9px 4px 8px; border-radius: 14px;
+  border: 1px dashed #4a5270; background: transparent; color: var(--soft); cursor: pointer; transition: border-color .2s, color .2s, background-color .2s; }
+#songDeck .sd-part[data-role=drums] { --p: #ffb35c; } #songDeck .sd-part[data-role=bass] { --p: #ff7aa8; } #songDeck .sd-part[data-role=chords] { --p: #b98cff; }
+#songDeck .sd-part[data-role=melody] { --p: #4cf0a0; } #songDeck .sd-part[data-role=sfx] { --p: #7aa2ff; }
+#songDeck .sd-part svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+#songDeck .sd-part svg * { transform-box: fill-box; transform-origin: center; }
+#songDeck .sd-part b { font-size: 14px; font-weight: 600; }
+#songDeck .sd-part small { font-size: 12px; line-height: 16px; height: 16px; white-space: nowrap; }
+#songDeck .sd-part:hover, #songDeck .sd-part:focus-visible { border-color: var(--p); color: var(--p); }
+#songDeck .sd-part:focus-visible { outline: 2px solid var(--p); outline-offset: 2px; }
+#songDeck .sd-part.in { border: 1px solid color-mix(in srgb, var(--p) 55%, transparent); color: var(--p); background: radial-gradient(90% 80% at 50% 0, color-mix(in srgb, var(--p) 20%, transparent), rgba(7, 8, 13, .5)); }
+#songDeck .sd-part.in b { color: var(--text); }
+#songDeck .sd-part.muted { color: #8b90a8; background: rgba(7, 8, 13, .5); border-color: var(--line2); }
+#songDeck .sd-part.next { border-color: var(--p); color: var(--text); }
+#songDeck .sd-part.next::after { content: ''; position: absolute; inset: -1px; border: 1.5px solid var(--p); border-radius: inherit; pointer-events: none; animation: sd-call 2.6s ease-out infinite; }
+@keyframes sd-call { from { opacity: .8; transform: scale(1); } 60%, to { opacity: 0; transform: scale(1.09, 1.13); } }
+/* One dot per section: filled where the part plays, taller for the section you are hearing. */
+#songDeck .sd-dots { display: inline-flex; gap: 4px; align-items: center; height: 16px; }
+#songDeck .sd-dots i { width: 7px; height: 7px; border-radius: 4px; border: 1.2px solid currentColor; transition: transform .25s var(--spring); }
+#songDeck .sd-dots i.on { background: currentColor; }
+#songDeck .sd-dots i.now { transform: scale(1.1, 1.9); }
+
+/* Each part moves the way it is played: once when it joins the song, and while you point at it. */
+/* Drums: the sticks strike in turn and the skin gives. */
+#songDeck .sd-part:is(:hover, .arrive) .d-l { transform-origin: 0 0; animation: sd-stick .5s ease-in infinite; }
+#songDeck .sd-part:is(:hover, .arrive) .d-r { transform-origin: 100% 0; animation: sd-stick-r .5s .25s ease-in infinite; }
+#songDeck .sd-part:is(:hover, .arrive) .d-skin { animation: sd-skin .25s ease-out infinite; }
+@keyframes sd-stick { 0%, 100% { transform: rotate(-14deg); } 50% { transform: rotate(10deg); } }
+@keyframes sd-stick-r { 0%, 100% { transform: rotate(14deg); } 50% { transform: rotate(-10deg); } }
+@keyframes sd-skin { 0% { transform: scaleY(.6); } 100% { transform: none; } }
+/* Bass: thick strings swing wide and slow, the low one widest. */
+#songDeck .sd-part:is(:hover, .arrive) .b-1 { animation: sd-string .34s ease-in-out infinite alternate; --a: 1.9; }
+#songDeck .sd-part:is(:hover, .arrive) .b-2 { animation: sd-string .22s ease-in-out infinite alternate; --a: 1.3; }
+@keyframes sd-string { from { transform: scaleY(calc(var(--a) * -1)); } to { transform: scaleY(var(--a)); } }
+/* Chords: three keys go down together, then lift one by one. */
+#songDeck .sd-part:is(:hover, .arrive) .c-k { animation: sd-key 1.1s ease-in-out infinite; }
+@keyframes sd-key { 0%, 100% { transform: none; fill: transparent; } 14% { transform: translateY(3px); } 18%, 50% { transform: translateY(3px); fill: currentColor; } 75% { transform: none; fill: transparent; } }
+#songDeck .c-k2 { animation-delay: .07s !important; } #songDeck .c-k3 { animation-delay: .14s !important; }
+/* Melody: one note hops up the steps and drops home. */
+#songDeck .sd-part:is(:hover, .arrive) .m-n { animation: sd-hop 1.3s cubic-bezier(.3, 0, .3, 1) infinite; }
+@keyframes sd-hop { 0%, 100% { transform: none; } 12% { transform: translate(4px, -9px); } 25% { transform: translate(8px, -5px); } 38% { transform: translate(12px, -14px); } 52%, 66% { transform: translate(17px, -11px); } 84% { transform: translate(8px, -17px); } }
+/* Effects: a riser climbs its ramp, then bursts. */
+#songDeck .sd-part:is(:hover, .arrive) .f-ramp { stroke-dasharray: 1; animation: sd-rise 1.2s ease-in infinite; }
+#songDeck .sd-part:is(:hover, .arrive) .f-ray { animation: sd-burst 1.2s ease-out infinite; }
+@keyframes sd-rise { 0% { stroke-dashoffset: 1; } 60%, 100% { stroke-dashoffset: 0; } }
+@keyframes sd-burst { 0%, 55% { transform: scale(0); opacity: 0; } 68% { transform: scale(1.35); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+/* Joining the song: the tile is filled from below, like a slot powering up. */
+#songDeck .sd-part .sd-fill { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
+#songDeck .sd-part .sd-fill::before { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, color-mix(in srgb, var(--p) 65%, transparent), transparent); transform: translateY(100%); }
+#songDeck .sd-part.arrive .sd-fill::before { animation: sd-power 1.1s cubic-bezier(.2, .7, .2, 1); }
+@keyframes sd-power { 0% { transform: translateY(100%); opacity: 1; } 45% { transform: none; opacity: 1; } 100% { transform: none; opacity: 0; } }
+#songDeck .sd-say { margin: 9px 2px 0; font-size: 14px; line-height: 1.4; color: #c7cbe0; min-height: 20px; }
+
+/* ---- exports ---- */
+#songDeck .sd-out { display: flex; gap: 8px; }
+#songDeck .sd-exp { position: relative; width: 92px; display: grid; justify-items: center; gap: 2px; padding: 10px 6px 9px; border: 1px solid var(--line2); border-radius: 14px; background: rgba(7, 8, 13, .55); color: var(--e); cursor: pointer; transition: border-color .2s, background-color .2s, opacity .2s; }
+#songDeck .sd-exp { --e: #4cf0a0; } #songDeck #exportWavBtn { --e: #ffb35c; }
+#songDeck .sd-exp:hover, #songDeck .sd-exp:focus-visible { border-color: var(--e); background: color-mix(in srgb, var(--e) 11%, #0a0c14); }
+#songDeck .sd-exp:focus-visible { outline: 2px solid var(--e); outline-offset: 2px; }
+#songDeck .sd-exp svg { width: 44px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; overflow: hidden; }
+#songDeck .sd-exp svg * { transform-box: fill-box; transform-origin: center; }
+#songDeck .sd-exp b { font-size: 14px; font-weight: 600; color: var(--text); }
+#songDeck .sd-exp small { font-size: 12px; color: var(--soft); white-space: nowrap; }
+#songDeck.is-empty .sd-exp { opacity: .5; }
+#songDeck .sd-exp rect, #songDeck .sd-exp .w-b { fill: currentColor; stroke: none; }
+#songDeck .sd-exp:hover .n1, #songDeck .sd-exp.is-ready .n1 { animation: sd-drop .9s ease-in infinite; }
+#songDeck .sd-exp:hover .n2, #songDeck .sd-exp.is-ready .n2 { animation: sd-drop .9s .18s ease-in infinite; }
+#songDeck .sd-exp:hover .n3, #songDeck .sd-exp.is-ready .n3 { animation: sd-drop .9s .36s ease-in infinite; }
+@keyframes sd-drop { 0% { transform: translateY(-9px); opacity: 0; } 25% { opacity: 1; } 75% { transform: translateY(9px); opacity: 1; } 100% { transform: translateY(12px); opacity: 0; } }
+#songDeck .sd-exp:hover .w-b { animation: sd-print .7s calc(var(--k) * 45ms) var(--spring) backwards; }
+@keyframes sd-print { from { transform: scaleY(.08); } }
+#songDeck .sd-exp.is-working { border-color: var(--e); }
+#songDeck .sd-exp.is-working .w-b { animation: sd-render .8s calc(var(--k) * 70ms) ease-in-out infinite alternate; }
+@keyframes sd-render { from { transform: scaleY(.15); opacity: .4; } to { transform: none; opacity: 1; } }
+#songDeck .sd-exp.is-ready { border-color: var(--green); background: color-mix(in srgb, var(--green) 14%, #0a0c14); }
+#songDeck .sd-exp.is-ready small { color: var(--green); }
+#songDeck .sd-exp.is-failed { border-color: var(--pink); }
+#songDeck .sd-exp.is-failed small { color: #ff8db4; }
+
+/* Tapping a part that is in the song points at its row. */
+.stems .stem.sd-found { animation: sd-found 1.3s ease-out; }
+@keyframes sd-found { 0%, 55% { outline: 2px solid var(--c); outline-offset: 3px; } 100% { outline: 2px solid transparent; outline-offset: 9px; } }
+
+@media (max-width: 1180px) {
+  #songDeck { grid-template-columns: minmax(0, 1fr) auto; }
+  #songDeck .sd-mid { grid-column: 1 / -1; grid-row: 2; }
+  #songDeck .sd-length { max-width: 380px; }
+}
+@media (max-width: 600px) {
+  #songDeck { grid-template-columns: minmax(0, 1fr); padding: 12px 10px; gap: 14px; }
+  #songDeck .sd-mid { grid-row: auto; }
+  #songDeck .sd-length { max-width: none; }
+  #songDeck .sd-band { gap: 5px; }
+  #songDeck .sd-part { padding: 8px 1px 7px; border-radius: 12px; }
+  #songDeck .sd-part b { font-size: 13px; }
+  #songDeck .sd-dots { gap: 3px; }
+  #songDeck .sd-exp { flex: 1; width: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #songDeck *, #songDeck *::before, #songDeck *::after, .stems .stem.sd-found { animation: none !important; transition: none !important; }
+  .stems .stem.sd-found { outline: 2px solid var(--c); outline-offset: 3px; }
+}
