@@ -1,6 +1,6 @@
-// Voices the orchestra and the basses: works out how loud every recording really is and writes a level (amp) and a start
+// Voices the orchestra, the basses and the guitars: works out how loud every recording really is and writes a level (amp) and a start
 // point (offset, fade) for each one, so neighbouring notes, takes and touch levels match, the way a
-// technician evens out a piano. Basses are also tuned: every note and touch level gets a correction in cents (tune).
+// technician evens out a piano. Basses and guitars are also tuned: every note and touch level gets a correction in cents (tune).
 // A maintenance tool: the app never loads this file.
 //
 // Run it after building an instrument again with the build scripts in tools/ (they write zones.json without levels).
@@ -18,6 +18,7 @@ const TRIM = {
   'brass-trombone': 2.3, 'brass-tuba': -2, 'brass-horn': 0, 'brass-section': 2, 'wind-flute': 2.5, 'wind-piccolo': 1.9,
   'wind-clarinet': 0.3, 'wind-oboe': -0.7, 'wind-bassoon': -1.8,
   'bass-upright': 2.4, 'bass-finger': 0, 'bass-pick': 0,
+  'guitar-acoustic': 0, 'guitar-electric': 0,
 };
 const db = (v) => 10 * Math.log10(v + 1e-12);
 const mean = (a, i, j) => { let s = 0, n = 0; for (let k = Math.max(0, i); k < Math.min(j, a.length); k++) { s += a[k]; n++; } return n ? s / n : 0; };
@@ -62,8 +63,8 @@ function loudness(env, hit, offset) {
   return db(m);
 }
 
-// Bass notes: the first 0.4 s, pluck included. That is about as long as most bass notes last.
-function bassLoudness(env) {
+// Bass and guitar notes: the first 0.4 s, pluck included. That is about as long as most of them last.
+function pluckLoudness(env) {
   const on = env.findIndex((e) => e > Math.max(...env) / 30);
   return db(mean(env, on, on + 20));
 }
@@ -99,23 +100,86 @@ function startPoint(env) {
   return t >= 0.06 ? +t.toFixed(3) : 0;
 }
 
+// One correction per note and touch level (the middle of its takes), so the small differences between takes stay.
+const tuneFor = (zones, info, z) => -Math.round(median(info.filter((_, n) => zones[n].root === z.root && zones[n].vl === z.vl).map((o) => o.cents)));
+
+// Guitars: each touch level keeps its own natural loudness and its own tilt from the low to the high strings (a
+// hard strum is heavier in the bass). Only the accidents go: notes and takes that stick out of that line.
+function voiceGuitar(zones, info, trim) {
+  for (const vl of new Set(zones.map((z) => z.vl))) {
+    const at = zones.map((z, i) => i).filter((i) => zones[i].vl === vl);
+    const mx = mean(at.map((i) => zones[i].root), 0, 1e9), mid = mean(at.map((i) => info[i].lvl), 0, 1e9);
+    let sxy = 0, sxx = 0;
+    at.forEach((i) => { sxy += (zones[i].root - mx) * (info[i].lvl - mid); sxx += (zones[i].root - mx) ** 2; });
+    const slope = Math.max(-0.1, Math.min(0.1, sxx ? sxy / sxx : 0));
+    at.forEach((i) => {
+      const z = zones[i], target = mid + slope * (z.root - mx) + trim;
+      z.amp = +((z.amp ?? 1) * 10 ** ((target - info[i].lvl) / 20)).toFixed(3);
+      z.tune = tuneFor(zones, info, z);
+    });
+  }
+}
+
+// The electric guitar is always heard through a speaker cabinet, and the recorded cabinets have holes (E5 comes
+// out about 12 dB down on its fundamental). So every key gets its own zone, levelled by what leaves the cabinet:
+// each recording is pitched to the key and played through the clean and the driven cabinet. Keys move at most
+// 6 dB away from the level the recording alone asks for, so a hole is not filled with noise.
+async function levelThroughCab(zones, info, bufs, trim) {
+  const cabs = await Promise.all(['godmode', 'even'].map(async (n) => (await fetch(new URL(`./cabs/${n}.flac`, import.meta.url))).arrayBuffer()));
+  const out = [];
+  zones.forEach((z, i) => { for (let m = z.lo; m <= z.hi; m++) out.push({ z: { ...z, lo: m, hi: m }, i, m, lvl: 0 }); });
+  for (const bytes of cabs) {
+    let next = 0;
+    await Promise.all([...Array(6)].map(async () => {
+      while (next < out.length) {
+        const o = out[next++], ctx = new OfflineAudioContext(1, 26460, 44100);
+        const src = ctx.createBufferSource(), conv = ctx.createConvolver();
+        src.buffer = bufs[o.i];
+        src.playbackRate.value = 2 ** ((o.m - o.z.root) / 12);
+        conv.buffer = await ctx.decodeAudioData(bytes.slice(0));
+        src.connect(conv).connect(ctx.destination);
+        src.start(0);
+        o.lvl += pluckLoudness(envelope(await ctx.startRendering())) / cabs.length;
+      }
+    }));
+  }
+  for (const vl of new Set(zones.map((z) => z.vl))) {
+    const at = out.filter((o) => o.z.vl === vl), raw = info.filter((_, i) => zones[i].vl === vl).map((o) => o.lvl);
+    const mx = mean(at.map((o) => o.m), 0, 1e9), mid = mean(at.map((o) => o.lvl), 0, 1e9), rawMid = mean(raw, 0, 1e9);
+    let sxy = 0, sxx = 0;
+    at.forEach((o) => { sxy += (o.m - mx) * (o.lvl - mid); sxx += (o.m - mx) ** 2; });
+    const slope = Math.max(-0.1, Math.min(0.1, sxx ? sxy / sxx : 0));
+    at.forEach((o) => {
+      const alone = rawMid - info[o.i].lvl, heard = mid + slope * (o.m - mx) - o.lvl;
+      o.z.amp = +((o.z.amp ?? 1) * 10 ** ((alone + Math.max(-6, Math.min(6, heard - alone)) + trim) / 20)).toFixed(3);
+    });
+  }
+  return out.map((o) => o.z);
+}
+
 // Start from the zones.json the build script wrote (no levels yet): running it on its own result adds the trim twice.
 export async function levelZones(dir, { trim = TRIM[dir] ?? 0 } = {}) {
   const base = new URL(`./${dir}/`, import.meta.url).href;
   const map = await (await fetch(`${base}zones.json`, { cache: 'no-store' })).json();
   const ctx = window.Tone.getContext().rawContext;
-  const zones = map.zones, plucked = /pizz|harp/.test(dir), bass = dir.startsWith('bass-');
-  const info = new Array(zones.length);
+  const zones = map.zones, plucked = /pizz|harp/.test(dir), bass = dir.startsWith('bass-'), guitar = dir.startsWith('guitar-');
+  const info = new Array(zones.length), bufs = [];
   let next = 0;
   await Promise.all([...Array(6)].map(async () => {
     while (next < zones.length) {
       const i = next++, z = zones[i];
       const buf = await ctx.decodeAudioData(await (await fetch(base + z.f)).arrayBuffer());
-      const env = envelope(buf), short = z.art === 'short', offset = short || plucked || bass ? 0 : startPoint(env);
-      const lvl = bass ? bassLoudness(env) : loudness(env, short || plucked, offset);
-      info[i] = { short, offset, lvl: lvl + 20 * Math.log10(z.amp ?? 1), cents: bass ? centsOff(buf, z.root) : 0 };
+      const env = envelope(buf), short = z.art === 'short', offset = short || plucked || bass || guitar ? 0 : startPoint(env);
+      const lvl = bass || guitar ? pluckLoudness(env) : loudness(env, short || plucked, offset);
+      if (guitar) bufs[i] = buf;
+      info[i] = { short, offset, lvl: lvl + 20 * Math.log10(z.amp ?? 1), cents: bass || guitar ? centsOff(buf, z.root) : 0 };
     }
   }));
+  if (guitar) {
+    voiceGuitar(zones, info, trim);
+    if (dir === 'guitar-electric') map.zones = await levelThroughCab(zones.map((z) => ({ ...z, amp: 1 })), info, bufs, trim);
+    return map;
+  }
   // Anchor: today's level of a confident touch (velocity 100), so songs keep their balance.
   const main = zones.map((z, i) => ({ z, i: info[i] })).filter(({ z, i }) => !i.short && z.vl <= 100 && z.vh >= 100);
   const anchor = median(main.map(({ i }) => i.lvl)) + trim;
@@ -132,7 +196,7 @@ export async function levelZones(dir, { trim = TRIM[dir] ?? 0 } = {}) {
     const layer = -(bass ? 3 : 6) * ((100 - (z.vl + z.vh) / 2) / 127);
     const target = anchor + slope * (z.root - mid) + (z.vh - z.vl > 120 ? 0 : layer) + (i.short ? 1 : 0);
     z.amp = +((z.amp ?? 1) * 10 ** ((target - i.lvl) / 20)).toFixed(3);
-    if (bass) z.tune = -Math.round(median(info.filter((_, n) => zones[n].root === z.root && zones[n].vl === z.vl).map((o) => o.cents)));
+    if (bass) z.tune = tuneFor(zones, info, z);
     if (i.offset) { z.offset = i.offset; z.fade = 0.06; }
   });
   return map;
