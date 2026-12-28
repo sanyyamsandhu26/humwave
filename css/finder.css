@@ -1,0 +1,163 @@
+/* The Finder: one search for every sound, style, tempo, key and action, over a star map of all of them.
+   Logic: js/fx.js, "Finder". Only transform and opacity move, and the map's canvas sleeps when nothing changes. */
+
+/* ---------- The button that opens it ---------- */
+.finder-open { position: fixed; right: 18px; bottom: 18px; z-index: 19; display: inline-flex; align-items: center; gap: 10px;
+  height: 48px; padding: 0 16px 0 12px; border-radius: 24px; cursor: pointer; font-size: 14px; font-weight: 600;
+  border: 1px solid color-mix(in srgb, var(--violet) 60%, transparent);
+  background: radial-gradient(120% 160% at 0% 0%, #33235c, #12162a 70%); box-shadow: 0 10px 30px rgba(0, 0, 0, .55), 0 0 22px rgba(185, 140, 255, .22);
+  transition: transform .3s cubic-bezier(.2, 1.4, .4, 1), opacity .25s; }
+.finder-open svg { width: 26px; height: 26px; overflow: visible; fill: none; stroke-width: 1.8; stroke-linecap: round; }
+.finder-open .lens { stroke: #efe6ff; transform-origin: 11px 11px; }
+.finder-open .spark { fill: var(--cyan); stroke: none; transform-origin: center; transform-box: fill-box; }
+.finder-open .spark.b { fill: var(--pink); } .finder-open .spark.c { fill: var(--amber); }
+.finder-open kbd, .finder kbd { font: 600 11px/1 ui-monospace, Consolas, monospace; padding: 4px 6px; border-radius: 6px; color: #cfd3e6;
+  border: 1px solid var(--line2); border-bottom-width: 2px; background: #0b0e18; }
+.finder-open:hover { transform: translateY(-3px); }
+.finder-open:hover .lens { animation: finder-sweep 1.1s ease-in-out; }
+.finder-open:hover .spark { animation: finder-spark 1.1s ease-out; }
+.finder-open:hover .spark.b { animation-delay: .14s; } .finder-open:hover .spark.c { animation-delay: .28s; }
+.finder-open:active { transform: scale(.94); }
+.finder-open.tucked { transform: translateY(90px); opacity: 0; }
+@keyframes finder-sweep { 25% { transform: translate(-4px, 3px); } 55% { transform: translate(4px, 2px); } 80% { transform: translate(1px, -4px); } }
+@keyframes finder-spark { 0%, 100% { transform: scale(1); } 40% { transform: scale(2.3) rotate(90deg); } }
+
+/* ---------- The window ---------- */
+html.finder-lock { overflow: hidden; }
+.finder { position: fixed; inset: 0; z-index: 55; display: flex; align-items: flex-start; justify-content: center; padding: 7vh 18px 18px;
+  background: rgba(4, 5, 12, .84); animation: finder-dim .2s ease-out; }
+.finder-box { --fc: var(--violet); width: min(980px, 100%); height: min(660px, 84vh); display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 430px;
+  border-radius: 24px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--fc) 45%, var(--line2));
+  background: linear-gradient(160deg, #141830, #090b15 60%); box-shadow: 0 40px 120px rgba(0, 0, 0, .7), 0 0 60px color-mix(in srgb, var(--fc) 16%, transparent);
+  animation: finder-rise .42s cubic-bezier(.2, 1.2, .3, 1); }
+@keyframes finder-dim { from { opacity: 0; } }
+@keyframes finder-rise { from { opacity: 0; transform: translateY(34px) scale(.95); } }
+
+.finder-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 16px 18px 14px 22px; position: relative; }
+.finder-top::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; transform-origin: left;
+  background: linear-gradient(90deg, var(--fc), color-mix(in srgb, var(--fc) 10%, transparent)); }
+.finder-top.typed::after { animation: finder-type .35s ease-out; }
+@keyframes finder-type { from { transform: scaleX(.15); opacity: .4; } }
+.finder-top input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font-size: 26px; font-weight: 600; letter-spacing: -.01em; caret-color: var(--fc); }
+.finder-top input::placeholder { color: #767c98; font-weight: 500; }
+.finder-x { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line2); background: #0d1120; cursor: pointer; display: grid; place-items: center; }
+.finder-x i { grid-area: 1 / 1; width: 16px; height: 2px; border-radius: 2px; background: var(--text); rotate: 45deg; transition: rotate .25s; }
+.finder-x i + i { rotate: -45deg; }
+.finder-x:hover i, .finder-x:hover i + i { rotate: 0deg; }
+
+/* ---------- Results ---------- */
+.finder-list { overflow-y: auto; padding: 10px; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+.finder-cap { padding: 6px 12px 8px; font-size: 14px; color: #a9aec6; }
+.finder-row { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 56px; padding: 7px 10px 7px 8px;
+  border-radius: 14px; cursor: pointer; isolation: isolate; }
+.finder-row::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; opacity: 0; transform: scaleX(.9); transform-origin: left;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--rc) 28%, transparent), color-mix(in srgb, var(--rc) 5%, transparent)); box-shadow: inset 3px 0 0 var(--rc); transition: opacity .14s, transform .24s; }
+.finder-row[aria-selected=true]::before { opacity: 1; transform: none; }
+.finder-ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-size: 19px; color: var(--rc);
+  border: 1px solid color-mix(in srgb, var(--rc) 45%, transparent); background: color-mix(in srgb, var(--rc) 11%, #0a0d18); }
+.finder-ico svg { width: 24px; height: 24px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.finder-ico svg * { transform-box: fill-box; transform-origin: center; }
+.finder-name { display: block; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finder-name mark { background: none; color: var(--rc); }
+.finder-sub { display: block; font-size: 13px; color: #a9aec6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finder-tag { font-size: 12px; font-weight: 600; color: var(--rc); white-space: nowrap; }
+.finder-hear { min-width: 64px; height: 36px; border-radius: 18px; border: 1px solid color-mix(in srgb, var(--rc) 55%, transparent); background: #0b0e1a; color: var(--text); font-size: 13px; cursor: pointer; }
+.finder-hear:hover { background: color-mix(in srgb, var(--rc) 24%, #0b0e1a); }
+.finder-hear .eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 11px; margin-right: 6px; }
+.finder-hear .eq i { width: 3px; height: 11px; border-radius: 2px; background: var(--rc); transform-origin: bottom; transform: scaleY(.35); }
+.finder-hear.on .eq i { animation: finder-eq .5s ease-in-out infinite alternate; }
+.finder-hear.on .eq i:nth-child(2) { animation-duration: .36s; } .finder-hear.on .eq i:nth-child(3) { animation-duration: .62s; }
+.finder-hear.wait .eq i { animation: finder-wait .9s ease-in-out infinite; }
+.finder-hear.wait .eq i:nth-child(2) { animation-delay: .15s; } .finder-hear.wait .eq i:nth-child(3) { animation-delay: .3s; }
+@keyframes finder-eq { to { transform: scaleY(1); } }
+@keyframes finder-wait { 50% { transform: scaleY(.8); opacity: .4; } }
+
+/* Each kind of result moves the way the real thing does, only while it is the chosen row. */
+.finder-beat { display: grid; grid-template-columns: repeat(4, 5px); gap: 3px; }
+.finder-beat i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .25; }
+.finder-beat i.x { opacity: 1; }
+[aria-selected=true] .finder-beat i.x { animation: fd-beat 1.6s calc(var(--n) * .1s) infinite; }
+@keyframes fd-beat { 0% { transform: scale(2); } 14%, 100% { transform: scale(1); } }
+[aria-selected=true] .k-sound span { animation: fd-hop .8s cubic-bezier(.3, .7, .4, 1) infinite; }
+@keyframes fd-hop { 0%, 60%, 100% { transform: none; } 25% { transform: translateY(-5px) rotate(-9deg); } 42% { transform: translateY(1px) scaleY(.88); } }
+[aria-selected=true] .k-play path { animation: fd-play .9s ease-in-out infinite; }
+@keyframes fd-play { 50% { transform: translateX(3px) scale(1.12); } }
+[aria-selected=true] .k-rec .o { animation: fd-rec 1.3s ease-out infinite; }
+@keyframes fd-rec { from { transform: scale(.5); opacity: 1; } to { transform: scale(1.35); opacity: 0; } }
+[aria-selected=true] .k-wand .s { animation: fd-wand 1.2s ease-in-out infinite; }
+@keyframes fd-wand { 50% { transform: rotate(90deg) scale(1.4); } }
+[aria-selected=true] .k-song path { animation: fd-song 1.4s cubic-bezier(.2, .8, .3, 1) infinite; transform-origin: left; }
+.k-song path:nth-child(2) { animation-delay: .12s !important; } .k-song path:nth-child(3) { animation-delay: .24s !important; }
+@keyframes fd-song { 0% { transform: scaleX(0); } 45%, 100% { transform: none; } }
+[aria-selected=true] .k-undo svg { animation: fd-undo 1.2s cubic-bezier(.5, 0, .2, 1) infinite; }
+@keyframes fd-undo { 55%, 100% { transform: rotate(-360deg); } }
+[aria-selected=true] .k-redo svg { animation: fd-redo 1.2s cubic-bezier(.5, 0, .2, 1) infinite; }
+@keyframes fd-redo { 55%, 100% { transform: rotate(360deg); } }
+[aria-selected=true] .k-wav path { animation: fd-wav .7s ease-in-out infinite alternate; }
+.k-wav path:nth-child(2n) { animation-delay: -.35s !important; }
+@keyframes fd-wav { from { transform: scaleY(.3); } }
+[aria-selected=true] .k-midi .n { animation: fd-midi 1.2s infinite; }
+.k-midi .n:nth-of-type(2) { animation-delay: .3s !important; } .k-midi .n:nth-of-type(3) { animation-delay: .6s !important; }
+@keyframes fd-midi { 0%, 30%, 100% { transform: none; } 12% { transform: translateY(3px); } }
+[aria-selected=true] .k-stems .u { animation: fd-up 1.1s ease-in-out infinite alternate; }
+[aria-selected=true] .k-stems .d { animation: fd-down 1.1s ease-in-out infinite alternate; }
+@keyframes fd-up { to { transform: translateY(-3px); } }
+@keyframes fd-down { to { transform: translateY(3px); } }
+[aria-selected=true] .k-ver .h { animation: fd-ver 1.6s linear infinite; transform-box: view-box; transform-origin: 12px 12px; }
+@keyframes fd-ver { to { transform: rotate(-360deg); } }
+[aria-selected=true] .k-fl .p { animation: fd-plug 1.1s cubic-bezier(.5, 0, .2, 1) infinite alternate; }
+@keyframes fd-plug { to { transform: translateX(4px); } }
+[aria-selected=true] .k-save .a { animation: fd-drop 1s cubic-bezier(.5, 0, .8, .4) infinite; }
+@keyframes fd-drop { 0% { transform: translateY(-7px); opacity: 0; } 60%, 100% { transform: none; opacity: 1; } }
+[aria-selected=true] .k-open .l { animation: fd-lid 1.2s ease-in-out infinite alternate; transform-origin: 0 100%; }
+@keyframes fd-lid { to { transform: rotate(-14deg) translateY(-1px); } }
+[aria-selected=true] .k-new .c { animation: fd-new 1.2s cubic-bezier(.3, 1.5, .5, 1) infinite; }
+@keyframes fd-new { 50%, 100% { transform: rotate(180deg); } }
+[aria-selected=true] .k-big path { animation: fd-big .8s ease-in-out infinite alternate; transform-box: view-box; transform-origin: 12px 12px; }
+@keyframes fd-big { from { transform: scale(.68); } }
+[aria-selected=true] .k-bpm .m { animation: fd-metro var(--beat, .6s) ease-in-out infinite alternate; transform-box: view-box; transform-origin: 12px 19px; }
+@keyframes fd-metro { from { transform: rotate(-24deg); } to { transform: rotate(24deg); } }
+[aria-selected=true] .k-key path { animation: fd-ring .09s linear infinite alternate; }
+@keyframes fd-ring { from { transform: translateX(-.7px); } to { transform: translateX(.7px); } }
+[aria-selected=true] .k-build .t { animation: fd-write 1.3s steps(5) infinite; transform-origin: left; }
+@keyframes fd-write { from { transform: scaleX(0); } 70%, 100% { transform: none; } }
+
+/* ---------- Star map ---------- */
+.finder-map { position: relative; border-left: 1px solid var(--line); overflow: hidden;
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--fc) 13%, transparent), transparent 62%), #070914; }
+.finder-map canvas { display: block; width: 100%; height: 100%; }
+.finder-map.hit { cursor: pointer; }
+.finder-ret { position: absolute; left: 0; top: 0; width: 30px; height: 30px; margin: -15px 0 0 -15px; pointer-events: none; opacity: 0; transition: transform .32s cubic-bezier(.2, 1.1, .3, 1), opacity .2s; }
+.finder-ret.on { opacity: 1; }
+.finder-ret::before { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px dashed var(--fc); animation: finder-ret 5s linear infinite; }
+.finder-lab { position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0; padding: 4px 9px; border-radius: 9px; font-size: 13px; font-weight: 600; white-space: nowrap; background: #05070f; border: 1px solid var(--fc); transition: opacity .15s; }
+.finder-lab.on { opacity: 1; }
+@keyframes finder-ret { to { transform: rotate(360deg); } }
+
+.finder-foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 11px 20px; border-top: 1px solid var(--line); font-size: 13px; color: #a9aec6; }
+.finder-foot span { display: inline-flex; align-items: center; gap: 6px; }
+.finder-foot .here { margin-left: auto; }
+.finder-foot .here::before { content: ''; width: 11px; height: 11px; border-radius: 50%; border: 2px solid #fff; }
+
+/* The streak that flies from a chosen star to the control it lives on, and the ring where it lands. */
+.finder-streak { position: fixed; left: 0; top: 0; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px color-mix(in srgb, var(--col) 60%, transparent), 0 0 26px 6px var(--col); }
+.finder-land { position: fixed; border-radius: 14px; border: 2px solid var(--col); }
+
+.finder :focus-visible, .finder-open:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.finder-top input:focus-visible { outline: none; }
+
+@media (max-width: 760px) {
+  .finder { padding: 0; }
+  .finder-box { height: 100dvh; border: 0; border-radius: 0; grid-template: auto 210px minmax(0, 1fr) / minmax(0, 1fr); }
+  .finder-top { padding: 12px 12px 12px 16px; } .finder-top input { font-size: 20px; }
+  .finder-map { border: 0; border-bottom: 1px solid var(--line); order: 0; } .finder-list { order: 1; padding: 8px 6px 20px; }
+  .finder-foot { display: none; }
+  .finder-open { width: 52px; height: 52px; padding: 0; justify-content: center; border-radius: 50%; right: 14px; bottom: 14px; }
+  .finder-open b, .finder-open kbd { display: none; }
+  .finder-hear { height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .finder *, .finder *::before, .finder *::after, .finder-open * { animation: none !important; transition: none !important; }
+  .finder, .finder-box { animation: none; } .finder-open, .finder-ret { transition: none; }
+}
+.finder-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
