@@ -1,6 +1,8 @@
 // Writes Standard MIDI Files (type 1). Each stem becomes its own track, named after the stem,
 // so FL Studio splits them onto separate channels/patterns when you drag the file in.
 
+import { offerShare } from './share.js';
+
 const PPQ = 480;
 
 function vlq(n) {
@@ -58,5 +60,7 @@ export function downloadBytes(bytes, filename, mime) {
   const a = document.createElement('a');
   a.href = url; a.download = filename;
   document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  // iPhones ask before downloading, and the file must still be there when the answer comes.
+  setTimeout(() => URL.revokeObjectURL(url), 40000);
+  offerShare(blob, filename, mime);
 }
