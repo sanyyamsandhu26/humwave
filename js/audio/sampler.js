@@ -188,7 +188,17 @@ export class DeepSampler {
     // Expression on the real recording (strings only: a piano key cannot be bent).
     const expressive = !!meta.expressive;
     const bend = expressive ? opts.bend || 0 : 0;
-    const slide = expressive ? opts.slide || (opts.glide ? -1 : 0) : 0;
+    let slide = expressive ? opts.slide || (opts.glide ? -1 : 0) : 0;
+    // A fiddler leans into long notes: from a lower note the finger slides up (a tone at most), after a rest
+    // it starts a semitone under. Falling lines, quick notes, grace notes and double stops stay clean.
+    if (meta.slideIn && !bend && !slide) {
+      const p = this.prior;
+      const gap = p ? time - p.end : Infinity;
+      const up = p ? m - p.m : 0;
+      if (gap > 0.15) { if (dur >= 0.6) slide = -1; }
+      else if (gap > -0.15 && dur >= 0.35 && up >= 2 && up <= 7 && p.end - p.start > 0.12) slide = -Math.min(2, up - 1);
+    }
+    if (!this.prior || time > this.prior.start + 0.03) this.prior = { m, start: time, end: time + dur };
     if (bend) {
       // A guitarist's bend: starts flat, pushes up with a slight overshoot-free curve.
       const rise = Math.min(0.25, Math.max(0.09, dur * 0.35));
