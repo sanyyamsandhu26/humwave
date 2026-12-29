@@ -8,6 +8,304 @@ const GLOW = '.btn, .cat, .inst, .opt, .stem, .genre-chip, .chip, .step-pill, .w
 const MAGNET = '.rec-btn, .wand-btn, .btn.primary, .btn-play';
 const PALETTE = ['#5ef2ff', '#b98cff', '#ff4f8b', '#ffb35c', '#4cf0a0'];
 
+// ---------- Idea stage: compare the wand's ideas, hear them with 1 to 4, and go back to earlier rounds ----------
+// main.js still owns the ideas: this reads window.humwave.rt and dresses the cards it renders into #options.
+// The canvases are redrawn only while an idea plays, at 30 fps, and sleep otherwise.
+(function ideaStage() {
+  const box = document.getElementById('options');
+  const more = document.getElementById('rerollBtn');
+  if (!box || !more) return;
+  const COL = ['#b98cff', '#ff4f8b', '#7d9bff', '#ffb35c'];
+  const HUM = '#5ef2ff';
+  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const nameOf = (m) => NAMES[((Math.round(m) % 12) + 12) % 12] + (Math.floor(Math.round(m) / 12) - 1);
+  const app = () => window.humwave;
+  const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+  const isDrums = () => app().state.category === 'drums';
+  const isEffects = () => app().state.category === 'sfx'; // their pitch only bends the effect, so no note names
+
+  // ----- The bar -----
+  const bar = make('div', 'idea-bar'); bar.hidden = true;
+  const head = make('h3', '', 'Pick the idea you like');
+  const tip = make('span', 'idea-tip');
+  tip.innerHTML = '<kbd>1</kbd> to <kbd>4</kbd> to hear, with <kbd>Shift</kbd> to keep';
+  const hum = make('span', 'idea-hum');
+  hum.innerHTML = '<svg viewBox="0 0 26 12" aria-hidden="true"><path d="M1 6c3-7 5-7 8 0s5 7 8 0 5-7 8 0"/></svg>your recording';
+  const rounds = make('div', 'idea-rounds');
+  rounds.setAttribute('role', 'group'); rounds.setAttribute('aria-label', 'Rounds of ideas');
+  bar.append(head, tip, hum, rounds);
+  box.before(bar);
+
+  let trail = [], cur = null, cards = [], focus = null;
+  const context = () => { const s = app().state; return [s.instrumentId, s.genreId, s.project.key, s.project.scale].join('|'); };
+  const keptIn = (r) => r.options.map((_, i) => app().state.stems.some((s) => (s.fromOption || '').startsWith(`${r.seed}:${i}:`)));
+
+  function drawTrail() {
+    const btns = trail.map((r, n) => {
+      const b = make('button', 'idea-round');
+      const kept = keptIn(r);
+      r.options.forEach((_, i) => b.append(make('i', kept[i] ? 'kept' : '')));
+      b.append(make('b', '', String(r.no)));
+      const k = kept.filter(Boolean).length;
+      b.setAttribute('aria-label', `Round ${r.no}${k ? `, ${k} kept` : ''}`);
+      b.setAttribute('aria-pressed', String(r === cur));
+      b.dataset.tip = r === cur ? `Round ${r.no}, showing now` : `Back to round ${r.no}`;
+      b.onclick = () => goTo(n);
+      return b;
+    });
+    const deal = make('button', 'idea-more');
+    deal.append(make('span'), 'Deal new ideas');
+    deal.onclick = () => more.click();
+    const at = [...rounds.children].indexOf(document.activeElement), wasDeal = at >= 0 && at === rounds.children.length - 1;
+    rounds.replaceChildren(...(trail.length > 1 ? btns : []), deal); // one round needs no way back
+    if (at >= 0) (wasDeal ? deal : rounds.children[at] || deal).focus({ preventScroll: true });
+  }
+
+  async function goTo(n) {
+    const a = app(), r = trail[n];
+    if (!r || r === cur) return;
+    if (a.rt.playingOpt !== -1) { await a.player.stop(); a.rt.playingOpt = -1; }
+    if (r.ctx !== context()) { prune(); return; }
+    box.style.setProperty('--from', n < trail.indexOf(cur) ? -1 : 1);
+    a.rt.options = r.options; a.rt.seed = r.seed;
+    box.classList.add('dealt');
+    clearTimeout(goTo.t); goTo.t = setTimeout(() => box.classList.remove('dealt'), 700);
+    window.dispatchEvent(new Event('resize')); // main.js re-renders the cards from rt on resize
+  }
+  // Earlier rounds were written for one sound, style, key and scale; drop them when that changes.
+  function prune() {
+    if (!cur || !app() || cur.ctx === context()) return;
+    trail = [cur]; drawTrail();
+  }
+  ['key', 'scale'].forEach((id) => { const n = document.getElementById(id); if (n) n.addEventListener('change', () => setTimeout(prune, 0)); });
+
+  // ----- What makes each idea different -----
+  function measure(o, drums) {
+    const ns = o.phrase.notes, bars = Math.max(1, o.phrase.bars);
+    const on = [...new Set(ns.map((n) => Math.round(n.t * 8)))]; // strums and chords count as one hit
+    const ms = ns.map((n) => n.m), avg = (f) => ns.reduce((s, n) => s + f(n), 0) / (ns.length || 1);
+    return {
+      stacked: ns.length > on.length * 1.3, hits: on.length, rate: on.length / bars, len: avg((n) => n.d), mid: avg((n) => n.m),
+      lo: Math.min(...ms), hi: Math.max(...ms), span: Math.max(...ms) - Math.min(...ms),
+      off: on.filter((t) => t % 8).length / (on.length || 1), kicks: ns.filter((n) => n.m === 35 || n.m === 36).length / bars,
+      kinds: new Set(ms).size, drums,
+    };
+  }
+  // Each label is only given to an idea that clearly beats every other one in the round; one label per idea.
+  function badges(ms, drums) {
+    const tests = [['rate', 1, 'Busiest', .5], ['rate', -1, 'Simplest', .5], ['off', 1, 'Most off-beat', .08]];
+    if (drums) tests.push(['kicks', 1, 'Most kicks', .5], ['kinds', 1, 'Most drum sounds', 1], ['off', -1, 'Most on the beat', .08]);
+    else tests.push(['span', 1, 'Widest range', 2], ['len', 1, 'Longest notes', .15], ['mid', 1, 'Highest', 1.5], ['mid', -1, 'Lowest', 1.5], ['span', -1, 'Narrowest range', 2]);
+    const out = ms.map(() => '');
+    if (ms.length < 2) return out;
+    tests.forEach(([k, dir, label, gap]) => {
+      const order = ms.map((m, i) => [m[k] * dir, i]).sort((a, b) => b[0] - a[0]);
+      if (order[0][0] - order[1][0] >= gap && !out[order[0][1]]) out[order[0][1]] = label;
+    });
+    return out;
+  }
+  // How many of the recorded notes are still there: same note name, within a third of a beat.
+  const keeps = (o, src) => src.filter((s) => o.phrase.notes.some((n) => Math.abs(n.t - s.t) < 0.34 && (Math.round(n.m) - Math.round(s.m)) % 12 === 0)).length;
+
+  // ----- The lens -----
+  function buildLens(card, i, o, drums, src) {
+    const lens = make('div', 'idea-lens');
+    const cv = document.createElement('canvas');
+    cv.setAttribute('role', 'img');
+    lens.append(cv);
+    lens.onclick = () => card.querySelector('.row .btn').click();
+    const bars = make('div', 'idea-bars'); bars.setAttribute('aria-hidden', 'true');
+    for (let b = 0; b < Math.max(1, o.phrase.bars); b++) bars.append(make('i'));
+    return { card, lens, cv, bars, o, drums, src, col: COL[i % 4], beats: Math.max(1, o.phrase.bars) * 4, barOn: -1 };
+  }
+  function layout(L) {
+    const w = L.lens.clientWidth, h = L.lens.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (!w) return false;
+    L.w = w; L.h = h; L.dpr = dpr; L.cv.width = Math.round(w * dpr); L.cv.height = Math.round(h * dpr);
+    const ns = L.o.phrase.notes, pad = 14;
+    const x = (t) => 6 + (t / L.beats) * (w - 12);
+    if (L.drums) {
+      // Low drums at the bottom, cymbals at the top, one lane per sound.
+      const rank = (m) => (m === 35 || m === 36 ? 0 : [37, 38, 39, 40].includes(m) ? 1 : [41, 43, 45, 47, 48, 50].includes(m) ? 2 : [42, 44, 46].includes(m) ? 3 : 4);
+      const lanes = [...new Set(ns.map((n) => n.m))].sort((a, b) => rank(a) - rank(b) || a - b);
+      const step = (h - pad * 2) / Math.max(1, lanes.length - 1);
+      L.pts = ns.map((n) => ({ x: x(n.t), y: lanes.length > 1 ? h - pad - lanes.indexOf(n.m) * step : h / 2, t: n.t, d: 0.18, v: n.v, k: rank(n.m) }));
+    } else {
+      let lo = Math.min(...ns.map((n) => n.m)), hi = Math.max(...ns.map((n) => n.m));
+      let ghost = [];
+      if (L.src) {
+        const mean = (a) => a.reduce((s, n) => s + n.m, 0) / a.length;
+        const shift = Math.round((mean(ns) - mean(L.src)) / 12) * 12;
+        ghost = L.src.map((n) => ({ ...n, m: n.m + shift }));
+        lo = Math.min(lo, ...ghost.map((n) => n.m)); hi = Math.max(hi, ...ghost.map((n) => n.m));
+      }
+      if (hi - lo < 6) { const c = (hi + lo) / 2; lo = c - 3; hi = c + 3; }
+      const y = (m) => h - pad - ((m - lo) / (hi - lo)) * (h - pad * 2);
+      L.pts = ns.map((n) => ({ x: x(n.t), x2: Math.max(x(n.t) + 3, x(Math.min(L.beats, n.t + n.d)) - 2), y: y(n.m), t: n.t, d: n.d, v: n.v }));
+      L.ghost = ghost.filter((n) => n.t < L.beats).map((n) => ({ x: x(n.t), x2: x(Math.min(L.beats, n.t + n.d)), y: y(n.m) }));
+    }
+    L.pts.sort((a, b) => a.t - b.t);
+    L.z = L.drums ? Math.max(.45, Math.min(1, (w - 12) / L.beats / 4 / 9)) : 1; // smaller hits when 16ths sit close together
+    L.dim = paint(L, false); L.lit = paint(L, true);
+    return true;
+  }
+  function shape(c, p, L, grow = 0) {
+    c.beginPath();
+    if (!L.drums) { const r = 2.5 + p.v * 1.5 + grow; c.roundRect(p.x - grow, p.y - r, Math.max(r, p.x2 - p.x) + grow * 2, r * 2, r); c.fill(); return; }
+    const s = (2.5 + p.v * 3) * L.z + grow;
+    if (p.k === 0) c.arc(p.x, p.y, s + 1.5 * L.z, 0, 6.3);                                   // kick: a round boom
+    else if (p.k === 1) { c.moveTo(p.x, p.y - s - 1); c.lineTo(p.x + s, p.y); c.lineTo(p.x, p.y + s + 1); c.lineTo(p.x - s, p.y); } // snare: a crack
+    else if (p.k === 2) c.roundRect(p.x - s, p.y - s * .7, s * 2, s * 1.4, 3);          // toms: a barrel
+    else if (p.k === 3) c.rect(p.x - 1 - grow / 2, p.y - s, 2 + grow, s * 2);           // hats: a tick
+    else c.ellipse(p.x, p.y, s * 1.4, s * .6, -.3, 0, 6.3);                            // cymbals and percussion: a tilted disc
+    c.fill();
+  }
+  // Both layers are painted once, off the page; frames only copy them.
+  function paint(L, lit) {
+    const off = document.createElement('canvas'); off.width = L.cv.width; off.height = L.cv.height;
+    const c = off.getContext('2d'); c.scale(L.dpr, L.dpr);
+    for (let b = 0; b <= L.beats; b += 1) { c.fillStyle = b % 4 ? 'rgba(255,255,255,.045)' : 'rgba(255,255,255,.13)'; c.fillRect(6 + (b / L.beats) * (L.w - 12), 0, 1, L.h); }
+    if (L.ghost) {
+      c.strokeStyle = HUM; c.globalAlpha = lit ? .8 : .5; c.lineWidth = 2; c.setLineDash([2, 4]); c.lineCap = 'round';
+      L.ghost.forEach((g) => { c.beginPath(); c.moveTo(g.x, g.y); c.lineTo(g.x2, g.y); c.stroke(); });
+      c.setLineDash([]);
+    }
+    c.globalAlpha = lit ? .55 : .3; c.strokeStyle = L.col; c.lineWidth = 1.5;
+    if (!L.drums) { // the tune's path from note to note (top notes only, so chords stay readable)
+      const top = []; L.pts.forEach((p) => { const q = top[top.length - 1]; if (q && p.t - q.t < .1) { if (p.y < q.y) top[top.length - 1] = p; } else top.push(p); });
+      c.beginPath(); top.forEach((p, i) => { if (i) { const q = top[i - 1], mx = (q.x2 + p.x) / 2; c.bezierCurveTo(mx, q.y, mx, p.y, p.x, p.y); c.lineTo(p.x2, p.y); } else { c.moveTo(p.x, p.y); c.lineTo(p.x2, p.y); } }); c.stroke();
+    }
+    c.fillStyle = L.col;
+    if (lit) { c.shadowColor = L.col; c.shadowBlur = 8 * L.dpr; }
+    L.pts.forEach((p) => { c.globalAlpha = lit ? 1 : .45 + p.v * .4; shape(c, p, L); });
+    return off;
+  }
+  function draw(L, beat) {
+    if (!L.w && !layout(L)) return;
+    const c = L.cv.getContext('2d');
+    c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1;
+    c.clearRect(0, 0, L.cv.width, L.cv.height);
+    c.drawImage(L.dim, 0, 0);
+    if (beat == null) return;
+    const px = 6 + (beat / L.beats) * (L.w - 12), cut = Math.max(1, Math.round(px * L.dpr));
+    c.drawImage(L.lit, 0, 0, cut, L.cv.height, 0, 0, cut, L.cv.height);
+    c.scale(L.dpr, L.dpr);
+    c.fillStyle = '#fff';
+    L.pts.forEach((p) => { // sounding now: white hot, then cooling
+      const age = beat - p.t; if (age < 0 || age > Math.max(p.d, .35)) return;
+      c.globalAlpha = Math.max(.25, 1 - age / Math.max(p.d, .35)); shape(c, p, L, Math.max(0, 3 - age * 9));
+    });
+    c.globalAlpha = .9; c.fillRect(px, 0, 1.5, L.h);
+  }
+
+  // ----- Playback: the picture follows the sound -----
+  let running = false, last = 0;
+  // The transport runs ahead of the speakers by its look-ahead and the output delay.
+  function heardBeat() {
+    const p = app().player, pos = p.mode === 'preview' ? p.positionBeats() : null;
+    if (pos == null) return null;
+    const ctx = window.Tone.getContext();
+    const lag = (ctx.lookAhead || 0) + (ctx.rawContext.outputLatency || 0);
+    const b = pos - lag * p.transport().bpm.value / 60;
+    return b >= 0 ? b : (heardBeat.looped ? b + p.loopBeats : null);
+  }
+  function setBar(L, n) {
+    if (L.barOn === n) return;
+    L.barOn = n; [...L.bars.children].forEach((b, i) => b.classList.toggle('on', i <= n));
+  }
+  function frame(t) {
+    const a = app(), L = cards[a.rt.playingOpt];
+    if (!L || !L.card.isConnected) { running = false; return; }
+    requestAnimationFrame(frame);
+    if (t - last < 32) return;
+    last = t;
+    const beat = heardBeat();
+    L.card.classList.toggle('idea-loading', a.player.mode !== 'preview');
+    if (beat == null) return;
+    if (beat > 1) heardBeat.looped = true;
+    const b = beat % L.beats;
+    setBar(L, Math.floor(b / 4));
+    if (!reduce.matches) draw(L, b); // with reduced motion only the bar lights step forward
+  }
+
+  // ----- Dress the cards each time main.js renders them -----
+  function dress() {
+    const a = app(), opts = [...box.querySelectorAll('.opt')];
+    bar.hidden = !opts.length;
+    if (!a || !opts.length) { cards = []; if (a) { trail = []; cur = null; } return; }
+    const { rt } = a, drums = isDrums();
+    if (!cur || cur.options !== rt.options) {
+      const known = trail.find((r) => r.options === rt.options);
+      if (known) cur = known;
+      else {
+        const ctx = context();
+        if (cur && cur.ctx !== ctx) trail = [];
+        const fits = !isEffects() && rt.source && rt.source.notes.length && (drums ? rt.sourceKind === 'beats' : rt.sourceKind === 'melody');
+        cur = { options: rt.options, seed: rt.seed, ctx, no: trail.length ? trail[trail.length - 1].no + 1 : 1, src: fits ? rt.source.notes.map((n) => ({ ...n })) : null };
+        trail.push(cur);
+        if (trail.length > 6) trail.shift();
+      }
+    }
+    if (!cur.info) { cur.info = rt.options.map((o) => measure(o, drums)); cur.badges = badges(cur.info, drums); }
+    hum.hidden = !cur.src || drums;
+    cards = opts.map((card, i) => {
+      const o = rt.options[i], m = cur.info[i];
+      const L = buildLens(card, i, o, drums, drums ? null : cur.src);
+      card.classList.add('has-lens'); card.style.setProperty('--i', i);
+      const facts = make('div', 'idea-facts');
+      if (cur.badges[i]) facts.append(make('span', 'idea-badge', cur.badges[i]));
+      const rate = Math.round(m.rate * 10) / 10;
+      const first = Math.floor(Math.min(...o.phrase.notes.map((n) => n.t)) / 4) + 1;
+      const text = isEffects() ? `${m.hits} hit${m.hits === 1 ? '' : 's'}, starting in bar ${first}` : `${rate} ${drums || m.stacked ? 'hit' : 'note'}${rate === 1 ? '' : 's'} a bar` + (drums ? '' : `, ${m.span ? `${nameOf(m.lo)} to ${nameOf(m.hi)}` : nameOf(m.lo)}`);
+      facts.append(make('span', '', text));
+      // Only said when it is most of them: an idea can use the tune in other ways (faster, answered, as chords).
+      const same = cur.src && !drums && !m.stacked ? keeps(o, cur.src) : 0;
+      if (same && same >= cur.src.length / 2) facts.append(make('span', 'idea-match', `Keeps ${same} of your ${cur.src.length} notes`));
+      L.cv.setAttribute('aria-label', `Notes of ${o.title}: ${text}`);
+      const key = make('span', 'idea-key', String(i + 1)); key.setAttribute('aria-hidden', 'true');
+      card.querySelector('.row').before(facts, L.lens, L.bars);
+      card.append(key);
+      return L;
+    });
+    cards.forEach((L) => draw(L, null));
+    drawTrail();
+    if (a.player.mode !== 'preview') heardBeat.looped = false;
+    if (rt.playingOpt !== -1) {
+      const L = cards[rt.playingOpt];
+      if (L) L.card.classList.toggle('idea-loading', a.player.mode !== 'preview');
+      if (!running) { running = true; requestAnimationFrame(frame); }
+    }
+    // main.js replaces the buttons on every press (often more than once), which drops keyboard focus: give it back.
+    if (focus && document.activeElement === document.body) {
+      const b = opts[focus.i] && opts[focus.i].querySelectorAll('.row .btn')[focus.n];
+      if (b) b.focus({ preventScroll: true });
+    }
+  }
+  new MutationObserver(dress).observe(box, { childList: true });
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('.row .btn'); if (!b) return;
+    const card = b.closest('.opt');
+    focus = b === document.activeElement ? { i: [...box.children].indexOf(card), n: [...card.querySelectorAll('.row .btn')].indexOf(b) } : null;
+  }, true);
+  document.addEventListener('focusin', (e) => { if (!box.contains(e.target)) focus = null; });
+  document.addEventListener('pointerdown', () => { focus = null; }, true);
+
+  // ----- Keys: 1 to 4 hear or stop, with Shift they keep. Only while the cards are on screen. -----
+  document.addEventListener('keydown', (e) => {
+    const m = /^Digit([1-4])$/.exec(e.code);
+    if (!m || e.repeat || e.ctrlKey || e.metaKey || e.altKey || !cards.length) return;
+    if (e.target.closest('input, textarea, select, [contenteditable], [role=dialog]')) return;
+    if (document.querySelector('.dialog-back:not([hidden])')) return;
+    const r = box.getBoundingClientRect();
+    if (r.bottom < 80 || r.top > window.innerHeight - 60) return;
+    const L = cards[m[1] - 1]; if (!L) return;
+    e.preventDefault();
+    L.card.querySelectorAll('.row .btn')[e.shiftKey ? 1 : 0].click();
+    const cap = cards[m[1] - 1] && cards[m[1] - 1].card.querySelector('.idea-key'); // the card may have been re-rendered
+    if (cap) { cap.classList.add('down'); setTimeout(() => cap.classList.remove('down'), 160); }
+  });
+})();
+
 // The colour of an element: its accent (--c / --hue), else its border if bright, else a palette pick.
 function colourOf(node) {
   const cs = getComputedStyle(node);
