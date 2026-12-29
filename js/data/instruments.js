@@ -100,7 +100,7 @@ export const INSTRUMENTS = [
   deep('strings_tremolo', 'Tremolo strings', 'strings', 'chords', 'strings-tremolo', [36, 90], { fx: { space: 0.5 }, kw: ['tremolo', 'tension'], program: 44, desc: 'Real string sections, trembling bows' }),
   deep('strings_pizz', 'Pizzicato strings', 'strings', 'melody', 'strings-pizz', [36, 90], { fx: { space: 0.4 }, kw: ['pizzicato', 'plucked'], program: 45, desc: 'Real string sections, plucked' }),
   deep('harp', 'Harp', 'strings', 'melody', 'harp', [36, 96], { fx: { space: 0.45 }, kw: ['harp'], program: 46, desc: 'Concert harp, notes ring on' }),
-  sf('fiddle', 'Fiddle', 'strings', 'melody', 'fiddle', [55, 90], { release: 0.3, kw: ['fiddle', 'country', 'folk'], program: 110 }),
+  deep('fiddle', 'Fiddle', 'strings', 'melody', 'fiddle', [55, 90], { fx: { space: 0.2 }, kw: ['fiddle', 'country', 'folk'], program: 110, desc: 'Our solo violin played as a fiddle: a bow stroke per note, slides into long notes' }),
 
   // Brass
   deep('trumpet', 'Trumpet', 'brass', 'melody', 'brass-trumpet', [54, 84], { kw: ['trumpet'], program: 56, desc: 'Real trumpet: long notes and tongued staccato' }),

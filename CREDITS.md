@@ -27,7 +27,7 @@ to 16-bit FLAC by tools/build-samples.ps1 and tools/build-from-names.ps1 (trimme
 - **Rhodes electric piano**: jRhodes3d, a 1977 Rhodes Mark I Stage 73 sampled by Jeff Learman.
   Samples licensed **Creative Commons Attribution 4.0** (CC BY 4.0): keep this credit with the app and
   with anything you publish that uses this sound. https://github.com/sfzinstruments/jlearman.jRhodes3d
-- **Orchestra** (violin, viola, cello and contrabass, string sections, tremolo and pizzicato strings, harp,
+- **Orchestra** (violin, fiddle, viola, cello and contrabass, string sections, tremolo and pizzicato strings, harp,
   trumpet, muted trumpet, French horn, trombone, tuba, flute, piccolo, clarinet, oboe, bassoon): Versilian
   Studios Chamber Orchestra 2, Community Edition, by Sam Gossner and contributors. **CC0 1.0**.
   https://github.com/sgossner/VSCO-2-CE

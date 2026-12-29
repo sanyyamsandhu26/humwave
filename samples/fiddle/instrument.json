@@ -1,0 +1,1 @@
+{ "title": "Fiddle (the VSCO 2 CE solo violin, played as a fiddle)", "source": "https://github.com/sgossner/VSCO-2-CE", "license": "CC0 1.0", "gain": 1.4, "velCurve": 1.2, "attack": 0.015, "release": 0.16, "shortBelow": 0.14, "expressive": true, "vibratoCents": 10, "slideIn": true, "polyphony": 8 }
