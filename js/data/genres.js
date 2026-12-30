@@ -11,13 +11,16 @@ export const DRUM_LANES = {
   k: 36, s: 38, c: 39, h: 42, o: 46, r: 37, t: 45, T: 48, y: 49, i: 51, b: 56, m: 70, g: 64, G: 63, n: 54,
 };
 
+// progs: chord loops as scale degrees, read in the style's own scale. A degree that turns diminished there
+// (2 in minor, 2 and 7 in harmonic minor, 6 in dorian, 7 in major, 5 in phrygian, 4 in lydian) sounds like a wrong
+// chord in most styles, so loops avoid it. Kept on purpose: jazz and one lo-fi turnaround, metal's tritone.
 const P = (o) => o; // readability helper
 
 export const GENRES = [
   // ---------- Hip hop family ----------
   {
     id: 'boombap', name: 'Boom bap', group: 'Hip hop', bpm: [84, 96], swing: 0.58, scale: 'minor',
-    progs: [[1, 4], [1, 6, 4, 5], [1, 7, 6, 7], [2, 5, 1, 1]], kit: 'boombap', bass: 'boombap', chordStyle: 'stab', density: 0.45,
+    progs: [[1, 4], [1, 6, 4, 5], [1, 7, 6, 7], [4, 5, 1, 1]], kit: 'boombap', bass: 'boombap', chordStyle: 'stab', density: 0.45,
     drums: [
       P({ k: 'x.....x.x.....-.', s: '....x.......x...', h: 'x.x.x.x.x.x.x.x.' }),
       P({ k: 'x.........x..x..', s: '....x..-....x...', h: 'x.x.x.x.x.x.x.xo' }),
@@ -28,7 +31,7 @@ export const GENRES = [
   },
   {
     id: 'trap', name: 'Trap', group: 'Hip hop', bpm: [130, 150], swing: 0.5, scale: 'harmonicMinor', half: true,
-    progs: [[1, 6], [1, 6, 7, 5], [1, 1, 6, 5], [1, 4, 6, 5]], kit: '808trap', bass: '808', chordStyle: 'sustain', density: 0.5,
+    progs: [[1, 6], [1, 6, 4, 5], [1, 1, 6, 5], [1, 4, 6, 5]], kit: '808trap', bass: '808', chordStyle: 'sustain', density: 0.5,
     drums: [
       P({ k: 'x.....x...x.....', c: '........x.......', h: 'x.x.x.x.x.x3x.x.' }),
       P({ k: 'x......x..x..x..', c: '........x.......', h: 'x.x.x3x.x.x.2.x.', o: '..............x.' }),
@@ -39,7 +42,7 @@ export const GENRES = [
   },
   {
     id: 'drill', name: 'Drill', group: 'Hip hop', bpm: [138, 146], swing: 0.5, scale: 'minor', half: true,
-    progs: [[1, 6, 7, 5], [1, 4, 6, 5], [1, 2, 6, 5]], kit: '808trap', bass: '808slide', chordStyle: 'sustain', density: 0.5,
+    progs: [[1, 6, 7, 5], [1, 4, 6, 5], [1, 3, 6, 5]], kit: '808trap', bass: '808slide', chordStyle: 'sustain', density: 0.5,
     drums: [
       P({ k: 'x.........x.....', s: '......x.....x...', h: 'x..x..x.x..x.x..', r: '...x.......x....' }),
       P({ k: 'x......x....x...', s: '......x.......x.', h: 'x..x..x.x.3x..x.' }),
@@ -61,7 +64,7 @@ export const GENRES = [
   },
   {
     id: 'lofi', name: 'Lo-fi hip hop', group: 'Hip hop', bpm: [70, 90], swing: 0.6, scale: 'dorian',
-    progs: [[2, 5, 1, 1], [1, 4, 3, 6], [4, 3, 2, 1], [1, 6, 2, 5]], kit: 'lofi', bass: 'boombap', chordStyle: 'jazzcomp', density: 0.4, sevenths: true,
+    progs: [[2, 5, 1, 1], [1, 4, 3, 2], [4, 3, 2, 1], [1, 6, 2, 5]], kit: 'lofi', bass: 'boombap', chordStyle: 'jazzcomp', density: 0.4, sevenths: true,
     drums: [
       P({ k: 'x.......x.x.....', s: '....x.......x...', h: 'x.x-x.x-x.x-x.x-' }),
       P({ k: 'x.....x...x.....', s: '....x.......x..-', h: 'x-x-x-x-x-x-x-x-' }),
@@ -73,7 +76,7 @@ export const GENRES = [
   // ---------- R&B / soul ----------
   {
     id: 'rnb', name: 'R&B', group: 'R&B and soul', bpm: [64, 82], swing: 0.55, scale: 'dorian',
-    progs: [[1, 4], [2, 5, 1, 6], [4, 3, 6, 2], [1, 6, 4, 5]], kit: 'rnb', bass: 'smooth', chordStyle: 'sustain', density: 0.45, sevenths: true,
+    progs: [[1, 4], [2, 5, 1, 4], [4, 3, 2, 5], [1, 3, 4, 5]], kit: 'rnb', bass: 'smooth', chordStyle: 'sustain', density: 0.45, sevenths: true,
     drums: [
       P({ k: 'x......x..x.....', s: '....x.......x...', h: 'x.x.x.x.x.x.x.x.', r: '.......-.....-..' }),
       P({ k: 'x.....x..x......', c: '....x.......x...', h: 'x.xxx.x.x.xxx.x.' }),
@@ -121,7 +124,7 @@ export const GENRES = [
   },
   {
     id: 'disco', name: 'Disco', group: 'R&B and soul', bpm: [110, 124], swing: 0.5, scale: 'minor',
-    progs: [[1, 4], [1, 7, 6, 7], [2, 5, 1, 4]], kit: 'acoustic', bass: 'disco', chordStyle: 'stab', density: 0.55, sevenths: true,
+    progs: [[1, 4], [1, 7, 6, 7], [1, 4, 7, 3]], kit: 'acoustic', bass: 'disco', chordStyle: 'stab', density: 0.55, sevenths: true,
     drums: [P({ k: 'x...x...x...x...', s: '....x.......x...', h: 'x.x.x.x.x.x.x.x.', o: '..x...x...x...x.' })],
     defaults: { drums: 'kit_acoustic', bass: 'bass_finger', chords: 'strings_ensemble', lead: 'guitar_clean' },
     fx: { grit: 0.1, space: 0.4, energy: 0.75, bright: 0.65 },
@@ -216,7 +219,7 @@ export const GENRES = [
   },
   {
     id: 'ukg', name: 'UK garage', group: 'Electronic', bpm: [130, 136], swing: 0.62, scale: 'minor',
-    progs: [[1, 4, 6, 5], [2, 5, 1, 6]], kit: '909', bass: 'rolling', chordStyle: 'stab', density: 0.5, sevenths: true,
+    progs: [[1, 4, 6, 5], [4, 5, 1, 6]], kit: '909', bass: 'rolling', chordStyle: 'stab', density: 0.5, sevenths: true,
     drums: [P({ k: 'x.....x...x..x..', s: '....x.......x...', h: 'x.x.x.x.x.x.x.x.', o: '..x.......x.....' })],
     defaults: { drums: 'kit_909', bass: 'bass_synth', chords: 'organ_drawbar', lead: 'ep_1' },
     fx: { grit: 0.1, space: 0.35, energy: 0.75, bright: 0.6 },
@@ -240,7 +243,7 @@ export const GENRES = [
   },
   {
     id: 'ambient', name: 'Ambient', group: 'Electronic', bpm: [60, 90], swing: 0.5, scale: 'lydian',
-    progs: [[1, 2], [1, 5, 4, 1], [4, 1]], kit: 'none', bass: 'sub', chordStyle: 'sustain', density: 0.2,
+    progs: [[1, 2], [1, 5, 2, 1], [1, 3]], kit: 'none', bass: 'sub', chordStyle: 'sustain', density: 0.2,
     drums: [P({ k: 'x...............', r: '........-.......', m: '-.-.-.-.-.-.-.-.' })],
     defaults: { drums: 'kit_lofi', bass: 'bass_sub', chords: 'pad_warm', lead: 'synth_bell' },
     fx: { grit: 0, space: 0.9, energy: 0.2, bright: 0.4 },
@@ -257,7 +260,7 @@ export const GENRES = [
   },
   {
     id: 'kpop', name: 'K-pop', group: 'Pop', bpm: [100, 130], swing: 0.5, scale: 'minor',
-    progs: [[6, 4, 1, 5], [1, 6, 7, 5], [2, 5, 1, 6]], kit: 'pop', bass: 'root8', chordStyle: 'stab', density: 0.65, sevenths: true,
+    progs: [[6, 4, 1, 5], [1, 6, 7, 5], [6, 7, 5, 1]], kit: 'pop', bass: 'root8', chordStyle: 'stab', density: 0.65, sevenths: true,
     drums: [P({ k: 'x..x..x...x.....', c: '....x.......x...', h: 'x.xxx.x.x.xxx.x.' })],
     defaults: { drums: 'kit_pop', bass: 'bass_synth', chords: 'synth_supersaw', lead: 'synth_pluck' },
     fx: { grit: 0.15, space: 0.4, energy: 0.85, bright: 0.75 },
@@ -275,7 +278,7 @@ export const GENRES = [
   },
   {
     id: 'amapiano', name: 'Amapiano', group: 'Pop', bpm: [110, 116], swing: 0.58, scale: 'dorian',
-    progs: [[1, 4], [2, 5, 1, 6], [1, 6, 2, 5]], kit: 'afro', bass: 'logdrum', chordStyle: 'jazzcomp', density: 0.45, sevenths: true,
+    progs: [[1, 4], [2, 5, 1, 4], [1, 3, 2, 5]], kit: 'afro', bass: 'logdrum', chordStyle: 'jazzcomp', density: 0.45, sevenths: true,
     drums: [P({ k: 'x...x...x...x...', r: '..x..x....x..x..', m: 'x-x-x-x-x-x-x-x-', c: '....x.......x...' })],
     defaults: { drums: 'kit_afro', bass: 'bass_808', chords: 'piano_grand', lead: 'flute' },
     fx: { grit: 0.05, space: 0.45, energy: 0.6, bright: 0.5 },
@@ -307,7 +310,7 @@ export const GENRES = [
   },
   {
     id: 'latin', name: 'Latin / salsa', group: 'Pop', bpm: [160, 200], swing: 0.5, scale: 'harmonicMinor',
-    progs: [[1, 4, 5, 1], [2, 5, 1, 1]], kit: 'afro', bass: 'tumbao', chordStyle: 'montuno', density: 0.6,
+    progs: [[1, 4, 5, 1], [4, 5, 1, 1]], kit: 'afro', bass: 'tumbao', chordStyle: 'montuno', density: 0.6,
     drums: [P({ k: '......x.......x.', b: 'x.x.x.x.x.x.x.x.', G: '..x..x....x..x..', g: '...x.......x....', r: '..x..x..x...x...' })],
     defaults: { drums: 'kit_afro', bass: 'bass_upright', chords: 'piano_grand', lead: 'trumpet' },
     fx: { grit: 0.05, space: 0.35, energy: 0.8, bright: 0.6 },
@@ -323,7 +326,7 @@ export const GENRES = [
   },
   {
     id: 'bollywood', name: 'Bollywood / filmi', group: 'Pop', bpm: [90, 120], swing: 0.52, scale: 'harmonicMinor',
-    progs: [[1, 7, 6, 7], [1, 4, 5, 1], [1, 6, 4, 5]], kit: 'afro', bass: 'root8', chordStyle: 'strum', density: 0.6,
+    progs: [[1, 4, 6, 5], [1, 4, 5, 1], [1, 6, 4, 5]], kit: 'afro', bass: 'root8', chordStyle: 'strum', density: 0.6,
     drums: [P({ k: 'x..x..x.x..x..x.', G: '..x...x...x...x.', g: 'x.....x...x.....', n: '....x.......x...' })],
     defaults: { drums: 'kit_afro', bass: 'bass_synth', chords: 'strings_ensemble', lead: 'sitar' },
     fx: { grit: 0.05, space: 0.5, energy: 0.7, bright: 0.6 },
