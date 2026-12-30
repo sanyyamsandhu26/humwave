@@ -11,6 +11,7 @@ import { midiOut } from './audio/midiout.js';
 import { isSoundfontLoaded, loadSoundfont } from './audio/soundfont.js';
 import { isSampleSetLoaded, loadSampleSet } from './audio/sampler.js';
 import { scheduleTrim } from './audio/memory.js';
+import { TakePlayer } from './audio/takeplayer.js';
 import { MicRecorder, decodeFile } from './capture/recorder.js';
 import { makeTick, findDelay, trustworthy, remember } from './capture/latency.js';
 import { detectMelody } from './capture/pitch.js';
@@ -132,7 +133,7 @@ async function renderVersions() {
     el('button', { class: 'btn small', title: 'Go back to this version (you can undo it)', onclick: () => restoreVersion(v.id) }, 'Restore'),
     el('button', { class: 'tog', title: 'Delete this version', onclick: async () => { await deleteVersion(v.id); renderVersions(); } }, '✕'),
   )) : [el('p', { class: 'muted', text: 'No versions yet. They appear here as you work: every few minutes, before big changes, and when you press Save a version now.' })]));
-  takesList.replaceChildren(...(takes.length ? takes.map((t) => el('div', { class: 'ver' },
+  takesList.replaceChildren(...(takes.length ? takes.map((t) => el('div', { class: 'ver', 'data-take': t.id },
     el('div', { class: 'ver-main' },
       el('span', { class: 'ver-label', text: `${t.kind === 'beats' ? '🥁 Beatbox' : '🎤 Hum'} · ${(t.length / t.sr).toFixed(1)} s` }),
       el('span', { class: 'ver-meta', text: `${timeAgo(t.time)}${t.note ? ' · ' + t.note : ''}` })),
@@ -140,6 +141,7 @@ async function renderVersions() {
     el('button', { class: 'tog', title: 'Use this take again (detects the notes and runs the wand)', onclick: () => { $('versionsDialog').hidden = true; analyse(takeSamples(t), t.sr, { aligned: false, fromTake: true }); } }, '↺'),
     el('button', { class: 'tog', title: 'Download as WAV', onclick: () => downloadBytes(encodeWav(monoBuf(takeSamples(t), t.sr)), `humwave-take-${new Date(t.time).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.wav`, 'audio/wav') }, '⬇'),
   )) : [el('p', { class: 'muted', text: 'Every hum and beatbox you record is kept here automatically.' })]));
+  showHeard();
 }
 async function restoreVersion(id) {
   const v = await getVersion(id);
@@ -150,12 +152,37 @@ async function restoreVersion(id) {
   $('versionsDialog').hidden = true;
   toast(`Restored "${v.label}" from ${timeAgo(v.time)}. Ctrl+Z takes you back.`);
 }
-let takeAudio = null;
-function playTake(t) {
-  if (takeAudio) { takeAudio.pause(); URL.revokeObjectURL(takeAudio.src); }
-  const blob = new Blob([encodeWav(monoBuf(takeSamples(t), t.sr))], { type: 'audio/wav' });
-  takeAudio = new Audio(URL.createObjectURL(blob));
-  takeAudio.play();
+
+// ---------------- Hearing recordings ----------------
+const LAST_TAKE = 'last'; // the recording in step 3; the ones in the Versions window go by their id
+const takePlayer = new TakePlayer();
+takePlayer.onchange = showHeard;
+let hearAsked = 0;
+// Play/stop for one recording. A song or preview that was on stops first.
+async function hear(key, getSamples, sr) {
+  if (rt.rec !== 'idle') return; // not into an open mic
+  const ask = ++hearAsked;
+  if (takePlayer.key === key) { takePlayer.stop(); return; }
+  await window.Tone.start();
+  await player.stop();
+  if (ask !== hearAsked || rt.rec !== 'idle') return; // something else was pressed meanwhile
+  takePlayer.play(key, getSamples(), sr);
+}
+const playTake = (t) => hear(t.id, () => takeSamples(t), t.sr);
+function stopHearing() {
+  hearAsked++;
+  takePlayer.stop();
+}
+function showHeard() {
+  const show = (b, on, stopText) => {
+    const words = b.lastChild; // only the words change: the button may also hold a picture
+    if (b.dataset.idle == null) b.dataset.idle = words.textContent;
+    words.textContent = on ? stopText : b.dataset.idle;
+    b.classList.toggle('playing', on);
+    b.setAttribute('aria-pressed', String(on));
+  };
+  show($('hearRec'), takePlayer.key === LAST_TAKE, '■ Stop my recording');
+  document.querySelectorAll('#takeList [data-take]').forEach((row) => show(row.querySelector('.tog'), row.dataset.take === String(takePlayer.key), '■'));
 }
 const monoBuf = (samples, sr) => ({ numberOfChannels: 1, length: samples.length, sampleRate: sr, getChannelData: () => samples });
 
@@ -373,6 +400,7 @@ function renderHumTitle() {
 
 function setRecUi(stateName, label) {
   rt.rec = stateName;
+  if (stateName !== 'idle') stopHearing(); // the mic must not hear it, and a new take replaces it
   const b = $('recBtn');
   b.classList.toggle('armed', stateName === 'countin');
   b.classList.toggle('recording', stateName === 'recording');
@@ -516,16 +544,7 @@ function analyse(samples, sr, { bars = null, aligned, fromTake = false }) {
 
 async function hearRecording() {
   if (!rt.sourceSamples) return;
-  const T = window.Tone;
-  await T.start();
-  await player.stop();
-  const ctx = T.getContext().rawContext;
-  const buf = ctx.createBuffer(1, rt.sourceSamples.length, rt.sourceSr);
-  buf.copyToChannel(rt.sourceSamples, 0);
-  const src = ctx.createBufferSource();
-  src.buffer = buf;
-  src.connect(ctx.destination);
-  src.start();
+  await hear(LAST_TAKE, () => rt.sourceSamples, rt.sourceSr);
 }
 
 function clearRecording() {
@@ -533,6 +552,7 @@ function clearRecording() {
   $('detectedText').textContent = 'Nothing recorded yet. You can also skip this and let the wand write something.';
   $('srcRoll').hidden = true; $('hearRec').hidden = true; $('saveRec').hidden = true; $('clearRec').hidden = true;
   drawWave($('recWave'), null);
+  if (takePlayer.key === LAST_TAKE) stopHearing();
   markSteps();
 }
 
@@ -1151,6 +1171,7 @@ function renderAll() {
 
 function wire() {
   player.onstate = (mode) => {
+    if (mode !== 'stopped') stopHearing();
     const b = $('playSong');
     b.classList.toggle('playing', mode === 'song');
     b.textContent = mode === 'song' ? '■ Stop' : (songLoading ? '⏳ Loading…' : '▶ Play song');
@@ -1250,7 +1271,7 @@ function wire() {
   $("undoBtn").onclick = doUndo;
   $("redoBtn").onclick = doRedo;
   $("versionsBtn").onclick = () => { $("versionsDialog").hidden = false; renderVersions(); };
-  $("versionsClose").onclick = () => { $("versionsDialog").hidden = true; if (takeAudio) takeAudio.pause(); };
+  $("versionsClose").onclick = () => { $("versionsDialog").hidden = true; if (takePlayer.key !== LAST_TAKE) stopHearing(); };
   $("versionsDialog").onclick = (e) => { if (e.target.id === "versionsDialog") $("versionsClose").click(); };
   $("versionSave").onclick = async () => {
     const name = $("versionName").value.trim() || state.project.name;
