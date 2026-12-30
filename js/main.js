@@ -18,6 +18,7 @@ import { detectBeats } from './capture/beats.js';
 import { wandOptions, fingerprint } from './wand.js';
 import { SECTION_NAMES, songBeats, stemEvents } from './song.js';
 import { cleanSong } from './project.js';
+import { wireSongLinks } from './linkui.js';
 import { composeFromPrompt, describeSpec, PROMPT_EXAMPLES } from './compose.js';
 import { buildMidi, downloadBytes } from './export/midi.js';
 import { renderStems as renderAudio, encodeWav } from './export/render.js';
@@ -956,15 +957,20 @@ async function openProjectFile(file) {
     // Check it before touching the open song, so a bad file changes nothing.
     const data = cleanSong(JSON.parse(await file.text()), defaultState().project);
     if (!data) throw new Error('not a Humwave project');
-    await versionBefore("Before opening a project file");
-    await player.stop();
-    state.project = data.project;
-    state.stems = data.stems;
-    state.genreId = state.project.genreId || state.genreId;
-    save(); renderAll();
+    await replaceSong(data, "Before opening a project file");
     const left = data.dropped ? ` ${stemCount(data.dropped)} in the file ${data.dropped === 1 ? 'was' : 'were'} damaged and left out.` : '';
     toast(`Opened "${state.project.name}".${left}`, false, left ? 7000 : 3800);
   } catch (e) { toast('That file isn\'t a Humwave project, or it is damaged. Your song is unchanged.', true); }
+}
+
+// Puts a checked song (see cleanSong) in place of the open one, which stays in Versions and one Undo away.
+async function replaceSong(song, label) {
+  await versionBefore(label);
+  await player.stop();
+  state.project = song.project;
+  state.stems = song.stems;
+  state.genreId = state.project.genreId || state.genreId;
+  save(); renderAll();
 }
 
 async function newProject() {
@@ -1301,6 +1307,25 @@ wire();
 renderAll();
 initVersions();
 renderHistoryUi();
+wireSongLinks({
+  getSong: songNow,
+  hasStems: () => state.stems.length > 0,
+  toast,
+  check: (raw) => {
+    const song = cleanSong(raw, defaultState().project);
+    if (song) song.stems.forEach((s, i) => { s.color = STEM_COLORS[i % STEM_COLORS.length]; });
+    return song;
+  },
+  describe: ({ project: p, stems }) => ({
+    facts: `${p.bpm} BPM · ${NOTE_NAMES[p.key]} ${SCALE_LABELS[p.scale] || p.scale} · ${stemCount(stems.length)}`,
+    stems: stems.map((s) => `${s.name}: ${s.title}`),
+  }),
+  open: async (song) => {
+    const had = state.stems.length > 0;
+    await replaceSong(song, 'Before opening a song link');
+    toast(`Opened "${state.project.name}".${had ? ' Your previous song is in Versions, and Undo brings it back.' : ''}`, false, 6000);
+  },
+});
 if (damagedSave) toast(`${damagedSave} Look in Versions for an earlier copy.`, true, 9000);
 preload(inst());
 requestAnimationFrame(vizLoop);

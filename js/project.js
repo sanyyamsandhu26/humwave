@@ -40,7 +40,7 @@ function cleanStem(raw, project, usedIds) {
   usedIds.add(s.id);
   s.name = text(s.name, 'Stem');
   s.title = text(s.title, 'Idea');
-  s.color = text(s.color, '#5ef2ff');
+  s.color = /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : '#5ef2ff'; // it goes into the page's styles
   s.sound = { ...(isObj(s.sound) ? s.sound : {}) };
   Object.entries(DEFAULT_SOUND).forEach(([k, v]) => { s.sound[k] = num(s.sound[k], 0, 1, v); });
   const on = Array.isArray(s.sections) ? s.sections : [];
