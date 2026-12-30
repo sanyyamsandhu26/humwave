@@ -46,7 +46,7 @@ export const ARTISTS = [
   },
   {
     id: 'slash', label: 'Slash', names: ['slash', "guns n' roses", 'guns n roses'], genre: 'rock',
-    scale: 'harmonicMinor', bpm: [100, 130], lead: 'guitar_distortion', chords: 'guitar_distortion', drums: 'kit_rock',
+    scale: 'harmonicMinor', bpm: [100, 130], progs: [[1, 6, 4, 5], [1, 4, 5, 4], [6, 4, 1, 5]], lead: 'guitar_distortion', chords: 'guitar_distortion', drums: 'kit_rock',
     fx: { grit: 0.75, space: 0.4, wah: 0.25 }, phrasing: 'bluesLead', density: 0.65,
     traits: ['singing Les Paul tone', 'pentatonic licks with harmonic-minor runs', 'memorable melodic intros'],
   },
@@ -77,7 +77,7 @@ export const ARTISTS = [
   },
   {
     id: 'ovo', label: 'Drake / 40 (OVO sound)', names: ['drake', 'noah 40', '40 shebib', 'ovo'], genre: 'rnb',
-    scale: 'minor', bpm: [64, 90], sevenths: true, lead: 'ep_1', chords: 'pad_warm', bassInst: 'bass_sub', drums: 'kit_rnb',
+    scale: 'minor', bpm: [64, 90], progs: [[1, 4], [4, 5, 1, 6], [6, 5, 4, 1], [1, 6, 4, 5]], sevenths: true, lead: 'ep_1', chords: 'pad_warm', bassInst: 'bass_sub', drums: 'kit_rnb',
     fx: { space: 0.6, bright: 0.25, lofi: 0.2 }, phrasing: 'sparse', density: 0.35,
     traits: ['underwater, filtered sound', 'moody minor 7th chords', 'sparse drums with deep subs'],
   },
@@ -89,7 +89,7 @@ export const ARTISTS = [
   },
   {
     id: 'dilla', label: 'J Dilla', names: ['j dilla', 'dilla'], genre: 'boombap',
-    scale: 'dorian', bpm: [82, 96], swing: 0.64, sevenths: true, lead: 'ep_1', chords: 'ep_1', bassInst: 'bass_finger', drums: 'kit_boombap',
+    scale: 'dorian', bpm: [82, 96], progs: [[1, 4], [1, 3, 4, 5], [4, 3, 2, 1], [2, 5, 1, 1]], swing: 0.64, sevenths: true, lead: 'ep_1', chords: 'ep_1', bassInst: 'bass_finger', drums: 'kit_boombap',
     fx: { lofi: 0.45, grit: 0.2, space: 0.3 }, phrasing: 'smooth', density: 0.45,
     traits: ['drunk, off-grid swing', 'jazzy soul chords', 'warm dusty samples feel'],
   },
@@ -107,7 +107,7 @@ export const ARTISTS = [
   },
   {
     id: 'timbaland', label: 'Timbaland', names: ['timbaland', 'timbo'], genre: 'rnb',
-    scale: 'phrygian', bpm: [90, 110], lead: 'synth_pluck', chords: 'strings_pizz', bassInst: 'bass_808', drums: 'kit_808',
+    scale: 'phrygian', bpm: [90, 110], progs: [[1, 2], [1, 7, 2, 1], [1, 6, 2, 1], [1, 4, 2, 1]], lead: 'synth_pluck', chords: 'strings_pizz', bassInst: 'bass_808', drums: 'kit_808',
     fx: { space: 0.35 }, phrasing: 'riff', density: 0.6,
     traits: ['stuttering syncopated drums', 'exotic scales', 'odd percussion and vocal chops'],
   },
@@ -126,7 +126,7 @@ export const ARTISTS = [
   // ----- Electronic -----
   {
     id: 'daftpunk', label: 'Daft Punk', names: ['daft punk'], genre: 'house',
-    scale: 'dorian', bpm: [110, 124], sevenths: true, lead: 'synth_saw', chords: 'synth_brass', bassInst: 'bass_synth', drums: 'kit_909',
+    scale: 'dorian', bpm: [110, 124], progs: [[1, 3, 7, 4], [1, 4], [1, 7, 4, 1]], sevenths: true, lead: 'synth_saw', chords: 'synth_brass', bassInst: 'bass_synth', drums: 'kit_909',
     fx: { grit: 0.3, chorus: 0.35, phaser: 0.3, energy: 0.75 }, phrasing: 'riff', density: 0.65,
     traits: ['filtered disco loops', 'robotic funk', 'four-on-the-floor with funky bass'],
   },
@@ -150,7 +150,7 @@ export const ARTISTS = [
   },
   {
     id: 'kaytranada', label: 'Kaytranada', names: ['kaytranada'], genre: 'house',
-    scale: 'dorian', bpm: [108, 120], swing: 0.6, sevenths: true, lead: 'ep_2', chords: 'ep_1', bassInst: 'bass_synth', drums: 'kit_909',
+    scale: 'dorian', bpm: [108, 120], progs: [[2, 5, 1, 4], [1, 4], [4, 3, 2, 1]], swing: 0.6, sevenths: true, lead: 'ep_2', chords: 'ep_1', bassInst: 'bass_synth', drums: 'kit_909',
     fx: { space: 0.35 }, phrasing: 'smooth', density: 0.55,
     traits: ['swung, bouncy house drums', 'jazzy electric piano', 'funky synth bass'],
   },
@@ -175,13 +175,13 @@ export const ARTISTS = [
   },
   {
     id: 'stevie', label: 'Stevie Wonder', names: ['stevie wonder'], genre: 'soul',
-    scale: 'dorian', bpm: [90, 110], sevenths: true, lead: 'harmonica', chords: 'clav', bassInst: 'bass_synth', drums: 'kit_acoustic',
+    scale: 'dorian', bpm: [90, 110], progs: [[1, 4, 1, 5], [1, 7, 4, 1], [1, 3, 4, 4]], sevenths: true, lead: 'harmonica', chords: 'clav', bassInst: 'bass_synth', drums: 'kit_acoustic',
     fx: { grit: 0.2 }, phrasing: 'riff', density: 0.65,
     traits: ['funky clavinet', 'rich jazzy chords', 'harmonica lines', 'syncopated grooves'],
   },
   {
     id: 'mj', label: 'Michael Jackson / Quincy Jones', names: ['michael jackson', 'quincy jones', 'mj'], genre: 'disco',
-    scale: 'dorian', bpm: [110, 122], sevenths: true, lead: 'synth_brass', chords: 'guitar_muted', bassInst: 'bass_synth', drums: 'kit_808retro',
+    scale: 'dorian', bpm: [110, 122], progs: [[1, 4], [1, 7, 4, 1], [1, 4, 7, 3]], sevenths: true, lead: 'synth_brass', chords: 'guitar_muted', bassInst: 'bass_synth', drums: 'kit_808retro',
     fx: { energy: 0.8, bright: 0.65 }, phrasing: 'riff', density: 0.65,
     traits: ['tight funky bass riffs', 'muted guitar chicken-scratch', 'punchy brass and synth stabs'],
   },
@@ -213,7 +213,7 @@ export const ARTISTS = [
   },
   {
     id: 'tame', label: 'Tame Impala', names: ['tame impala', 'kevin parker'], genre: 'indie',
-    scale: 'dorian', bpm: [90, 120], lead: 'synth_saw', chords: 'pad_poly', bassInst: 'bass_pick', drums: 'kit_rock',
+    scale: 'dorian', bpm: [90, 120], progs: [[1, 3, 7, 4], [1, 7, 4, 4], [1, 3, 4, 4]], lead: 'synth_saw', chords: 'pad_poly', bassInst: 'bass_pick', drums: 'kit_rock',
     fx: { phaser: 0.5, chorus: 0.4, space: 0.55 }, phrasing: 'riff', density: 0.55,
     traits: ['psychedelic phaser everything', 'melodic bass lines', 'compressed, dry drums'],
   },
