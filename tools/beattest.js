@@ -34,7 +34,8 @@ function addHit(x, sr, i0, m, amp, R) {
   }
 }
 
-export function makeBeat(seed) {
+// drop: share of the on-beat hits left out, so that a click there is alone (tools/clicktest.js).
+export function makeBeat(seed, { drop = 0 } = {}) {
   const R = rngf(seed), sr = 48000;
   const bpm = 85 + Math.floor(R() * 60), step = 60 / bpm / 4;
   const steps = 32, lead = 0.2 + R() * 0.2;
@@ -43,6 +44,7 @@ export function makeBeat(seed) {
   { const i0 = Math.round((lead + steps * step + 0.35) * sr), N = Math.round(sr * 0.4), amp = 0.03 + R() * 0.07;
     let lp = 0; const a = Math.exp(-2 * Math.PI * 2500 / sr);
     for (let k = 0; k < N && i0 + k < x.length; k++) { const t = k / sr; lp = (1 - a) * (R() * 2 - 1) + a * lp; x[i0 + k] += amp * 3 * lp * Math.min(1, t / 0.08) * Math.min(1, (0.4 - t) / 0.15); } }
+  const dropR = rngf(seed + 5); // its own random numbers: the takes stay the same without drop
   const plan = [];
   const roll = R() < 0.5 ? 8 + Math.floor(R() * 20) : -99; // a run of 4 straight 16th hats
   for (let i = 0; i < steps; i++) {
@@ -53,6 +55,7 @@ export function makeBeat(seed) {
     else if (beat === 4 || beat === 12) m = 38;
     else if (beat % 2 === 0 && R() < 0.75) m = R() < 0.15 ? 46 : 42;
     else if (R() < 0.12) m = 38; // ghost snare
+    if (i % 4 === 0 && dropR() < drop) m = null;
     if (m == null) continue;
     const ghost = m === 38 && beat !== 4 && beat !== 12;
     const amp = ghost ? 0.06 + R() * 0.08 : (m === 42 ? 0.15 : 0.3) + R() * 0.5;
@@ -63,7 +66,7 @@ export function makeBeat(seed) {
   const noise = 0.001 + R() * 0.006, hum = R() * 0.01;
   for (let i = 0; i < x.length; i++) x[i] += (R() * 2 - 1) * noise + hum * Math.sin(2 * Math.PI * 50 * i / sr);
   if (R() < 0.5) { const d = Math.round(sr * (0.015 + R() * 0.02)), g = 0.2 + R() * 0.2; for (let i = x.length - 1; i >= d; i--) x[i] += g * x[i - d]; }
-  return { x, sr, plan };
+  return { x, sr, plan, bpm, lead };
 }
 
 // The detector before 2026-12-19 (energy-ratio rule on 5 ms RMS blocks), kept here for comparison.

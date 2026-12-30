@@ -15,6 +15,7 @@ import { MicRecorder, decodeFile } from './capture/recorder.js';
 import { makeTick, findDelay, trustworthy, remember } from './capture/latency.js';
 import { detectMelody } from './capture/pitch.js';
 import { detectBeats } from './capture/beats.js';
+import { learnClicks, detectBeatsOverClicks } from './capture/clicks.js';
 import { wandOptions, fingerprint } from './wand.js';
 import { SECTION_NAMES, songBeats, stemEvents } from './song.js';
 import { composeFromPrompt, describeSpec, PROMPT_EXAMPLES } from './compose.js';
@@ -137,7 +138,7 @@ async function renderVersions() {
       el('span', { class: 'ver-label', text: `${t.kind === 'beats' ? '🥁 Beatbox' : '🎤 Hum'} · ${(t.length / t.sr).toFixed(1)} s` }),
       el('span', { class: 'ver-meta', text: `${timeAgo(t.time)}${t.note ? ' · ' + t.note : ''}` })),
     el('button', { class: 'tog', title: 'Listen', onclick: () => playTake(t) }, '▶'),
-    el('button', { class: 'tog', title: 'Use this take again (detects the notes and runs the wand)', onclick: () => { $('versionsDialog').hidden = true; analyse(takeSamples(t), t.sr, { aligned: false, fromTake: true }); } }, '↺'),
+    el('button', { class: 'tog', title: 'Use this take again (detects the notes and runs the wand)', onclick: () => { $('versionsDialog').hidden = true; analyse(takeSamples(t), t.sr, { aligned: false, fromTake: true, clicks: t.clicks }); } }, '↺'),
     el('button', { class: 'tog', title: 'Download as WAV', onclick: () => downloadBytes(encodeWav(monoBuf(takeSamples(t), t.sr)), `humwave-take-${new Date(t.time).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.wav`, 'audio/wav') }, '⬇'),
   )) : [el('p', { class: 'muted', text: 'Every hum and beatbox you record is kept here automatically.' })]));
 }
@@ -356,14 +357,30 @@ function click(time, accent) {
 
 // The count-in clicks come back through the mic when the speakers are on: their delay is this device's
 // real round-trip latency. Saved per mic and output, used for this take and every later one.
+// The same clicks teach the beatbox detector what to ignore (rt.clicks, used up by the next analyse()).
 function measureCountIn(clicks, spb) {
-  if (spb < 0.4) return; // above 150 BPM a beat is shorter than a slow Bluetooth delay: can't tell beats apart
+  rt.clicks = null;
   const maxLag = Math.min(0.5, spb - 0.05);
   const from = clicks[0].t - 0.01;
-  const rec = mic.slice(from, clicks[clicks.length - 1].t + maxLag + 0.03);
+  const rec = mic.slice(from, clicks[clicks.length - 1].t + maxLag + 0.31);
+  const learn = (delay) => {
+    const heard = learnClicks(rec, mic.sr, from, clicks, delay, spb);
+    // The take is shifted by the usual latency, these clicks came at today's: the difference is where they land.
+    if (heard) rt.clicks = { ...heard, first: delay - mic.latency().sec, spb };
+  };
+  if (spb < 0.4) { // above 150 BPM a beat is shorter than a slow Bluetooth delay: can't tell beats apart
+    const lat = mic.latency();
+    if (!lat.measured) return;
+    const near = Math.max(0, lat.sec - 0.02); // but the clicks can still be looked for around the known delay
+    const again = findDelay(rec, mic.sr, from, clicks.map((c) => ({ ...c, t: c.t + near })), 0.04);
+    if (trustworthy(again)) learn(near + again.delay);
+    return;
+  }
   const found = findDelay(rec, mic.sr, from, clicks, maxLag);
   rt.lastSync = found && { ms: Math.round(found.delay * 1000), score: Math.round(found.score * 100) / 100, ok: trustworthy(found) };
-  if (rt.lastSync && rt.lastSync.ok) remember(mic.ctx, mic.stream, found.delay);
+  if (!rt.lastSync || !rt.lastSync.ok) return;
+  remember(mic.ctx, mic.stream, found.delay);
+  learn(found.delay);
 }
 
 function renderHumTitle() {
@@ -435,21 +452,22 @@ function finishFree() {
   analyse(samples, mic.sr, { aligned: false });
 }
 
-function analyse(samples, sr, { bars = null, aligned, fromTake = false }) {
+function analyse(samples, sr, { bars = null, aligned, fromTake = false, clicks = null }) {
+  if (!fromTake) { clicks = rt.clicks || null; rt.clicks = null; }
   setRecUi('analyzing');
   setTimeout(() => {
     try {
       drawWave($('recWave'), samples);
       rt.sourceSamples = samples;
       rt.sourceSr = sr;
-      if (!fromTake) saveTake(samples, sr, { kind: inst().role === "drums" ? "beats" : "melody", note: `${inst().name}, ${state.project.bpm} BPM` }).catch(() => {});
+      if (!fromTake) saveTake(samples, sr, { kind: inst().role === "drums" ? "beats" : "melody", note: `${inst().name}, ${state.project.bpm} BPM`, clicks }).catch(() => {});
       const bps = state.project.bpm / 60;
       const role = inst().role;
       let notes;
       let kind;
       if (role === 'drums') {
         kind = 'beats';
-        const hits = detectBeats(samples, sr);
+        const hits = detectBeatsOverClicks(samples, sr, clicks);
         rt.debug = { kind: 'beats', sr, len: samples.length, hits };
         notes = hits.map((h) => ({ t: h.t * bps, d: 0.25, m: h.m, v: h.v }));
       } else {
