@@ -140,6 +140,25 @@
       <button id="moreSound" class="link-btn">More sound controls ▾</button>
     </section>
 
+    <!-- Play it yourself: the picked instrument under your fingers (js/fx.js, "Play surface") -->
+    <link rel="stylesheet" href="css/play.css" />
+    <section class="panel wide play-panel" id="playPanel" aria-labelledby="playTitle">
+      <div class="play-head">
+        <h2 id="playTitle"><svg class="play-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14"/><path d="M12 3v18"/><path d="M18 5v14"/></svg> Play it yourself</h2>
+        <span class="play-what" id="playWhat"></span>
+        <div class="play-tools">
+          <button id="playChords" type="button" aria-pressed="false" title="Play whole chords that fit your key"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="c1" cx="12" cy="12" r="3"/><circle class="c2" cx="12" cy="12" r="3"/><circle class="c3" cx="12" cy="12" r="3"/></svg>Chords</button>
+          <button id="playDown" type="button" title="Lower notes (left arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="arr" d="M12 4v11M7 10l5 5 5-5"/></svg>Lower</button>
+          <button id="playUp" type="button" title="Higher notes (right arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="arr" d="M12 20V9M7 14l5-5 5 5"/></svg>Higher</button>
+        </div>
+      </div>
+      <div class="play-surface" id="playSurface" tabindex="0" role="application" aria-describedby="playFoot">
+        <canvas id="playCanvas" aria-hidden="true"></canvas>
+        <div class="play-labels" id="playLabels" aria-hidden="true"></div>
+      </div>
+      <p class="play-foot" id="playFoot"></p>
+    </section>
+
     <!-- Step 3 -->
     <section class="panel wide" id="panel3" data-step="3">
       <h2><span class="num">3</span> <span id="humTitle">Hum, whistle or sing your idea</span></h2>
