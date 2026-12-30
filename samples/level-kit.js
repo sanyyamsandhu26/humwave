@@ -12,7 +12,7 @@
 const REF = 0.9;        // the touch of a written backbeat: every drum keeps its recorded loudness here
 const OLD_CURVE = 1.3;  // velCurve the kit was balanced with
 const KEEP = 0.35;      // how much of the natural difference between takes stays (a drummer is not a machine)
-// Snares fall away faster than the rest of the kit when played softly: a ghost note sits about 14 dB
+// Snares fall away faster than the rest of the kit when played softly: a ghost note comes out about 12 dB
 // under the backbeat. This is added to velCurve.
 const EXTRA = { 38: 0.4, 40: 0.4 };
 // The only keys each tom may use. The build scripts give a tom one unbroken key range, which also covers the
