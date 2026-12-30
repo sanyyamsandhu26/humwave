@@ -136,6 +136,25 @@
       <p id="genreDesc" class="genre-desc"></p>
       <label class="field-label" for="describe">Describe the sound you hear in your head</label>
       <textarea id="describe" rows="2" placeholder="Screaming psychedelic lead, heavy fuzz, wah sweeps, loud tube amp, raw"></textarea>
+      <link rel="stylesheet" href="css/sound-words.css" />
+      <div id="soundWords" class="sw">
+        <div id="swTags" class="sw-tags"></div>
+        <span id="swRead" class="sw-read" role="status"></span>
+        <div class="sw-scope">
+          <canvas id="swCanvas" role="img" aria-label="Drawing of your sound"></canvas>
+          <div class="sw-bar">
+            <button id="swHear" class="sw-hear" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path class="cone" d="M3 9.5h3L10.5 6v12L6 14.5H3z"/><path class="w1" d="M14 9a4.5 4.5 0 0 1 0 6"/><path class="w2" d="M17 6.3a8.5 8.5 0 0 1 0 11.4"/></svg>
+              <span id="swHearText">Hear it</span>
+            </button>
+            <div id="swAb" class="sw-ab" role="group" aria-label="Compare" data-off>
+              <button type="button" data-ab="words" aria-pressed="true" disabled>With words</button>
+              <button type="button" data-ab="plain" aria-pressed="false" disabled>Without</button>
+            </div>
+          </div>
+        </div>
+        <div id="swBank" class="sw-bank" role="group" aria-label="Sound words"></div>
+      </div>
       <div id="sliders" class="sliders"></div>
       <button id="moreSound" class="link-btn">More sound controls ▾</button>
     </section>

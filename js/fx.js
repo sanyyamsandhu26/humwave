@@ -124,6 +124,322 @@ export function splash(x, y, colour = PALETTE[0], big = false) {
   // Pieces remove themselves when their animation ends (see the listener below).
 }
 
+// ---------- Sound words: the "describe the sound" box shows what it understood ----------
+// Reads the same word list the app uses, and says for each word what it changed, or why it changed nothing
+// (another word or your own slider wins). The scope draws the described sound over the sound without words.
+// Words are written into the text box like typing, so main.js handles them as always.
+(function soundWords() {
+  const $ = (id) => document.getElementById(id);
+  const box = $('describe'), tags = $('swTags'), bank = $('swBank'), cv = $('swCanvas'), hear = $('swHear'), ab = $('swAb');
+  if (!box || !tags || !bank || !cv || !hear || !ab) return;
+  const wrap = $('soundWords'), sliders = $('sliders'), g = cv.getContext('2d');
+  const FX = {
+    grit: ['Grit', '#ff6a5c'], space: ['Space', '#b98cff'], energy: ['Energy', '#4cf0a0'], bright: ['Tone', '#ffd34d'],
+    wah: ['Wah', '#ff8a3d'], chorus: ['Chorus', '#5ef2ff'], phaser: ['Phaser', '#ff7ad9'], delay: ['Echo', '#7c9bff'],
+    lofi: ['Lo-fi', '#d9b48a'], humanize: ['Human feel', '#b6ff5c'],
+  };
+  const WORDS = [
+    ['Clean', 'grit'], ['Overdrive', 'grit'], ['Crunchy', 'grit'], ['Fuzzy', 'grit'], ['Dark', 'bright'], ['Bright', 'bright'], ['Gentle', 'energy'], ['Punchy', 'energy'], ['Dry', 'space'],
+    ['Huge', 'space'], ['Echo', 'delay'], ['Wah', 'wah'], ['Lush', 'chorus'], ['Swirly', 'phaser'], ['Dusty', 'lofi'], ['8-bit', 'lofi'], ['Loose', 'humanize'], ['Robotic', 'humanize'],
+  ];
+  // Words that carry no sound of their own, so they are not listed as "no effect".
+  const FILLER = /^(a|an|and|the|with|of|like|in|on|to|for|but|or|my|me|i|it|its|is|very|really|bit|more|some|sound|sounds|sounding|tone|lead|guitar|bass|drums?|piano|synth|keys|strings?|vocals?|music|song|style|feel)$/i;
+
+  let lib = null, loading = null, seen = new Set(), hits = [], plainOn = false;
+  let W = 0, H = 0, running = false, last = 0, phase = 0, hover = false;
+  let goal = null, base = null, now = null, cols = [FX.chorus[1]];
+  let voice = null, waiting = 0, before = null;
+  const app = () => window.humwave;
+  const player = () => app() && app().player;
+  const idle = () => !app() || app().rt.rec === 'idle';
+
+  function load() {
+    loading = loading || Promise.all([import('./data/instruments.js'), import('./data/genres.js'), import('./audio/fxchain.js')])
+      .then(([ins, gen, fx]) => { lib = { words: ins.SOUND_WORDS, parse: ins.parseSoundWords, inst: ins.instrumentById, genre: gen.genreById, start: fx.DEFAULT_SOUND }; });
+    return loading;
+  }
+
+  // The sound main.js gives the picked instrument, with or without the words.
+  function sound(withWords) {
+    const s = app().state, f = lib.genre(s.genreId).fx, i = lib.inst(s.instrumentId);
+    const o = { space: f.space, energy: f.energy, bright: f.bright, lofi: f.lofi || 0 };
+    if (i.cat === 'guitar' || i.cat === 'synths') o.grit = (f.grit || 0) * (i.cat === 'guitar' ? 1 : 0.5);
+    if (i.cat === 'guitar') o.wah = f.wah || 0;
+    return { ...lib.start, ...o, ...i.fx, ...(withWords ? lib.parse(box.value) : {}), ...s.overrides };
+  }
+
+  // ----- What the text says -----
+  function read(text) {
+    const covered = [], found = [], winner = {};
+    lib.words.forEach((rule, n) => {
+      const re = new RegExp(rule.re.source, 'gi');
+      let m, word = '', pos = 0;
+      while ((m = re.exec(text)) && m[0]) {
+        let a = m.index, b = a + m[0].length;
+        while (a > 0 && /[\w-]/.test(text[a - 1])) a--;
+        while (b < text.length && /[\w-]/.test(text[b])) b++;
+        covered.push([a, b]);
+        if (!word) { word = text.slice(a, b); pos = a; }
+      }
+      if (word) Object.entries(rule.set).forEach(([key, v]) => { found.push({ id: `${n}${key}`, word: word.toLowerCase(), key, v, pos }); winner[key] = `${n}${key}`; });
+    });
+    const over = app().state.overrides;
+    found.forEach((h) => {
+      h.by = h.key in over ? 'slider' : winner[h.key] === h.id ? '' : found.find((x) => x.id === winner[h.key]).word;
+    });
+    const unknown = [];
+    for (const m of text.matchAll(/[\p{L}\d][\p{L}\d'-]*/gu)) {
+      if (!covered.some(([a, b]) => m.index >= a && m.index < b) && !FILLER.test(m[0]) && !unknown.includes(m[0].toLowerCase())) unknown.push(m[0].toLowerCase());
+    }
+    return { found: found.sort((a, b) => a.pos - b.pos), unknown };
+  }
+
+  function make(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; }
+  function tagFor(h) {
+    const [name, col] = FX[h.key];
+    const t = make('span', `sw-tag${h.by ? ' off' : ''}${seen.has(h.id) ? '' : ' new'}`);
+    t.style.setProperty('--c', col);
+    t.dataset.key = h.key;
+    t.append(make('b', '', h.word));
+    if (h.by === 'slider') {
+      t.append(`your ${name} slider decides`);
+      const b = make('button', '', 'Use the word');
+      b.type = 'button';
+      b.onclick = () => { delete app().state.overrides[h.key]; seen.delete(h.id); write(box.value); box.focus({ preventScroll: true }); };
+      t.append(b);
+    } else t.append(h.by ? `${name}: “${h.by}” wins` : `${name} ${Math.round(h.v * 100)}`);
+    return t;
+  }
+
+  let readTimer = 0, tagSig = null;
+  function refresh() {
+    if (!lib || !app()) return;
+    const { found, unknown } = read(box.value);
+    hits = found;
+    const sig = JSON.stringify([found.map((h) => [h.id, h.word, h.by]), unknown]);
+    if (sig !== tagSig) {
+      const first = tagSig === null;
+      tagSig = sig;
+      if (first) found.forEach((h) => seen.add(h.id));
+      const fresh = found.filter((h) => !seen.has(h.id) && !h.by);
+      const kids = found.map(tagFor);
+      if (unknown.length) kids.push(make('span', '', `No effect: ${unknown.slice(0, 4).join(', ')}${unknown.length > 4 ? '…' : ''}`));
+      if (!kids.length) kids.push(make('span', '', 'Type above, or tap words below.'));
+      tags.replaceChildren(...kids);
+      seen = new Set(found.map((h) => h.id));
+      if (fresh.length) setTimeout(() => fresh.forEach(answer), 330); // main.js re-draws the sliders after 250 ms
+      clearTimeout(readTimer);
+      if (!first) readTimer = setTimeout(() => { $('swRead').textContent = found.map((h) => `${h.word}: ${h.by ? 'no change' : `${FX[h.key][0]} ${Math.round(h.v * 100)}`}`).join(', '); }, 900);
+    }
+    bank.querySelectorAll('.sw-word').forEach((b) => b.setAttribute('aria-pressed', String(has(b.dataset.word))));
+    const live = found.filter((h) => !h.by);
+    cols = live.length ? [...new Set(live.map((h) => FX[h.key][1]))] : ['#5ef2ff'];
+    wrap.style.setProperty('--c', cols[cols.length - 1]);
+    if (!live.length) plainOn = false;
+    ab.toggleAttribute('data-off', !live.length);
+    ab.classList.toggle('plain', plainOn);
+    ab.querySelectorAll('button').forEach((b) => { b.disabled = !live.length; b.setAttribute('aria-pressed', String((b.dataset.ab === 'plain') === plainOn)); });
+    goal = sound(!plainOn);
+    base = sound(false);
+    if (!now || reduce.matches) now = { ...goal };
+    const v = player() && player().previewVoice; // what is playing follows, as it does for a slider
+    if (v && v.inst && v.inst.id === app().state.instrumentId) v.setSettings(goal);
+    wake();
+  }
+
+  // A spark carries the new word to the slider it set.
+  function answer(h) {
+    const [name, col] = FX[h.key];
+    const input = sliders.querySelector(`input[aria-label="${name}"]`);
+    const to = input ? input.closest('.slider') : $('moreSound');
+    const from = tags.querySelector(`[data-key="${h.key}"]:not(.off)`);
+    if (!to || !from || reduce.matches) return;
+    const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+    const x0 = a.left + a.width / 2, y0 = a.bottom, x1 = b.left + Math.min(40, b.width / 2), y1 = b.top + b.height / 2;
+    for (let k = 0; k < 4; k++) {
+      const d = make('span', 'fx-comet');
+      d.style.cssText = `width:${9 - k * 2}px;height:${9 - k * 2}px;--col:${col};opacity:${1 - k * 0.2}`;
+      fxLayer().appendChild(d);
+      const at = (x, y) => ({ transform: `translate(${x}px, ${y}px)` });
+      d.animate([at(x0, y0), at((x0 + x1) / 2 + 30, (y0 + y1) / 2), at(x1, y1)], { duration: 480, delay: k * 26, easing: 'cubic-bezier(.5,0,.7,1)', fill: 'both' });
+      setTimeout(() => d.remove(), 620);
+    }
+    setTimeout(() => {
+      to.style.setProperty('--c', col);
+      to.classList.remove('sw-hit'); void to.offsetWidth; to.classList.add('sw-hit');
+      setTimeout(() => to.classList.remove('sw-hit'), 900);
+    }, 440);
+  }
+
+  // ----- The word bank -----
+  const wordRe = (w) => new RegExp(`(^|[^\\p{L}\\d-])${w}(?![\\p{L}\\d-])`, 'iu');
+  const has = (w) => wordRe(w).test(box.value);
+  function write(text) { box.value = text; box.dispatchEvent(new Event('input', { bubbles: true })); }
+  function without(text, w) {
+    return text.replace(wordRe(w), '$1').replace(/\s*,(\s*,)+/g, ',').replace(/[\s,]+and[\s,]*$/i, '').replace(/^[\s,]+|[\s,]+$/g, '').replace(/ {2,}/g, ' ');
+  }
+  function go(b) { b.classList.remove('go'); void b.offsetWidth; b.classList.add('go'); }
+  WORDS.forEach(([word, key]) => {
+    const b = make('button', `sw-word m-${word === '8-bit' ? 'bit' : word.toLowerCase()}`);
+    b.type = 'button';
+    b.dataset.word = word.toLowerCase();
+    b.setAttribute('aria-label', word);
+    b.setAttribute('aria-pressed', 'false');
+    b.style.setProperty('--c', FX[key][1]);
+    const s = make('span');
+    s.setAttribute('aria-hidden', 'true');
+    [...word].forEach((ch, i) => { const l = make('i', '', ch); l.style.setProperty('--i', i); s.append(l); });
+    if (/Fuzzy|Huge|Lush|Echo/.test(word)) s.append(make('u', '', word), make('u', '', word));
+    b.append(s);
+    b.addEventListener('pointerenter', () => go(b));
+    b.addEventListener('focus', () => { if (b.matches(':focus-visible')) go(b); });
+    b.addEventListener('click', () => {
+      let t = box.value;
+      if (has(b.dataset.word)) t = without(t, b.dataset.word);
+      else {
+        // One bank word per effect: Huge replaces Dry. Words you typed yourself stay.
+        WORDS.forEach(([w, k]) => { if (k === key) t = without(t, w.toLowerCase()); });
+        t = t.trim() ? `${t.replace(/[\s,]+$/, '')}, ${b.dataset.word}` : b.dataset.word;
+      }
+      write(t);
+      go(b);
+    });
+    bank.append(b);
+  });
+
+  // ----- Hear it, with or without the words -----
+  function setHear(state) {
+    hear.classList.toggle('on', state === 'on');
+    hear.classList.toggle('wait', state === 'wait');
+    $('swHearText').textContent = state === 'on' ? 'Stop' : state === 'wait' ? 'Loading…' : 'Hear it';
+  }
+  function watch() { // runs while a sound we started loads or plays
+    const p = player();
+    if (waiting) {
+      if (p.previewVoice && p.previewVoice !== before) { voice = p.previewVoice; before = voice; if (plainOn) voice.setSettings(goal); }
+      if (voice && p.mode === 'preview') { waiting = 0; setHear('on'); wake(); } else if (performance.now() > waiting || (voice && p.previewVoice !== voice)) { waiting = 0; voice = null; setHear(''); return; }
+    } else if (p.previewVoice !== voice) { voice = null; setHear(''); return; }
+    setTimeout(watch, 25);
+  }
+  hear.addEventListener('click', () => {
+    const p = player();
+    if (!p || !idle() || waiting) return;
+    if (voice) { p.stop(); return; }
+    const row = document.querySelector('#instruments .inst.active .audition');
+    if (!row) return;
+    before = p.previewVoice;
+    waiting = performance.now() + 30000;
+    setHear('wait');
+    row.click();
+    watch();
+  });
+  ab.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ab]');
+    if (!b) return;
+    plainOn = b.dataset.ab === 'plain';
+    refresh();
+  });
+
+  // ----- The scope: one note, shaped by the real settings -----
+  function size() {
+    const w = cv.clientWidth, h = cv.clientHeight, d = Math.min(2, window.devicePixelRatio || 1);
+    if (!w || (w === W && h === H && cv.width === Math.round(w * d))) return;
+    W = w; H = h;
+    cv.width = Math.round(w * d); cv.height = Math.round(h * d);
+    g.setTransform(d, 0, 0, d, 0, 0);
+  }
+  // How loud the picture is at x (0..1): the note, its echoes, and the room it rings in.
+  function level(x, s) {
+    let v = 0;
+    const body = 0.13 + s.energy * 0.09;
+    for (let k = 0; k < 4; k++) {
+      const a = k ? Math.pow(s.delay, k * 0.7) * 0.85 : 1, t = x - 0.03 - k * 0.22;
+      if (a > 0.03 && t > 0) v = Math.max(v, a * Math.min(1, t / (0.05 - s.energy * 0.042)) * Math.exp(-t / body));
+    }
+    const t = x - 0.05;
+    return (0.5 + s.energy * 0.5) * Math.max(v, t > 0 ? s.space * 0.42 * Math.min(1, t / 0.08) * Math.exp(-t / (0.08 + s.space * 0.75)) : 0);
+  }
+  function shape(x, s, ph) {
+    if (s.lofi > 0.02) { const st = 1 / (420 - s.lofi * 330); x = Math.round(x / st) * st; }
+    const p = x * 22 * Math.PI * 2 + ph + s.phaser * 2.6 * Math.sin(x * 11 + ph * 0.3);
+    const open = s.bright * s.bright * (1 - s.wah * 0.7 + s.wah * 1.4 * Math.max(0, Math.sin(x * 19 + ph * 0.5)));
+    let y = Math.sin(p) + open * (0.45 * Math.sin(2 * p + 0.6) + 0.4 * Math.sin(3 * p) + 0.3 * Math.sin(5 * p));
+    const drive = 1 + s.grit * 9;
+    y = Math.tanh(y * 0.8 * drive) / Math.tanh(1.2 * drive);
+    if (s.lofi > 0.02) { const q = 9 - s.lofi * 6.5; y = Math.round(y * q) / q; }
+    return y * (1 - s.wah * 0.45 + s.wah * 0.45 * Math.sin(x * 19 + ph * 0.5));
+  }
+  function trace(s, ph, dx, dy, colour, width, alpha) {
+    g.beginPath();
+    const n = Math.min(520, Math.round(W * 1.3)), mid = H / 2 - 4, amp = H * 0.4;
+    for (let k = 0; k <= n; k++) {
+      const x = k / n, y = mid + dy - shape(x, s, ph) * level(x, s) * amp;
+      if (k) g.lineTo(x * W + dx, y); else g.moveTo(x * W + dx, y);
+    }
+    g.globalAlpha = alpha; g.lineWidth = width; g.strokeStyle = colour; g.stroke();
+  }
+  function draw() {
+    size();
+    if (!W || !now) return;
+    g.clearRect(0, 0, W, H);
+    g.lineJoin = 'round';
+    const col = g.createLinearGradient(0, 0, W * 0.7, 0);
+    cols.forEach((c, i) => col.addColorStop(cols.length > 1 ? i / (cols.length - 1) : 0, c));
+    // The room, as light behind the note.
+    g.beginPath();
+    const mid = H / 2 - 4;
+    for (let k = 0; k <= 60; k++) g.lineTo((k / 60) * W, mid - level(k / 60, now) * H * 0.43);
+    for (let k = 60; k >= 0; k--) g.lineTo((k / 60) * W, mid + level(k / 60, now) * H * 0.43);
+    g.globalAlpha = 0.08 + now.space * 0.14; g.fillStyle = col; g.fill();
+    if (hits.some((h) => !h.by) && !plainOn) trace(base, 0, 0, 0, '#8b93ad', 1, 0.45);
+    if (now.chorus > 0.02) {
+      trace(now, phase + 0.7, -5 * now.chorus, -7 * now.chorus, '#5ef2ff', 1.2, now.chorus * 0.8);
+      trace(now, phase - 0.7, 5 * now.chorus, 7 * now.chorus, '#ff7ad9', 1.2, now.chorus * 0.8);
+    }
+    trace(now, phase, 0, 0, plainOn ? '#aeb4cb' : col, 2, 1);
+    // Human feel: beats that drift off the grid marks.
+    g.fillStyle = plainOn ? '#aeb4cb' : col;
+    for (let k = 0; k < 16; k++) {
+      const x = ((k + 0.5) / 16) * W, off = Math.sin(k * 12.9) * now.humanize * W * 0.02;
+      g.globalAlpha = 0.3; g.fillRect(x - 0.5, H - 9, 1, 6);
+      g.globalAlpha = 0.9; g.beginPath(); g.arc(x + off, H - 6, 1.7, 0, 7); g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+  function frame(t) {
+    const sounding = !!voice && !waiting;
+    if (t - last < 30) { requestAnimationFrame(frame); return; }
+    const dt = Math.min(0.1, (t - last) / 1000);
+    last = t;
+    let moving = 0;
+    Object.keys(goal).forEach((k) => {
+      const d = goal[k] - now[k];
+      now[k] = Math.abs(d) < 0.004 ? goal[k] : now[k] + d * Math.min(1, dt * 9);
+      moving += Math.abs(goal[k] - now[k]);
+    });
+    if (sounding || hover) phase -= dt * (sounding ? 9 : 3);
+    draw();
+    if (!reduce.matches && idle() && (moving || sounding || hover)) requestAnimationFrame(frame);
+    else running = false;
+  }
+  function wake() {
+    if (!now) return;
+    if (reduce.matches || !idle()) { now = { ...goal }; draw(); return; }
+    if (running) return;
+    running = true; last = performance.now() - 33;
+    requestAnimationFrame(frame);
+  }
+  cv.addEventListener('pointerenter', () => { hover = true; wake(); });
+  cv.addEventListener('pointerleave', () => { hover = false; });
+  if (window.ResizeObserver) new ResizeObserver(wake).observe(cv);
+
+  // main.js re-draws the sliders for a new sound, a new style, new words or a restored song.
+  box.addEventListener('input', refresh);
+  sliders.addEventListener('input', refresh);
+  new MutationObserver(refresh).observe(sliders, { childList: true });
+  load().then(function first() { if (app()) refresh(); else setTimeout(first, 50); }).catch((e) => console.warn('Sound words:', e));
+})();
+
 document.addEventListener('pointerdown', (e) => {
   const t = e.target.closest && e.target.closest(CLICKABLE);
   if (!t || t.disabled) return;
