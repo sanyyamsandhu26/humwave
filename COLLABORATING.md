@@ -1,6 +1,6 @@
 # Working on Humwave together
 
-The code lives at https://github.com/sanyyamsandhu26/humwave (private: only invited people can see it).
+The code lives at https://github.com/sanyyamsandhu26/humwave (public: anyone can read it, only invited people can change it).
 
 ## One-time setup (each person)
 
@@ -26,4 +26,7 @@ Rule of thumb: don't both edit the same file at the same time. Split the work (s
 
 ## Sharing songs (no code)
 
-File → Save project file gives a `.humwave.json` file. Send it any way you like; the other person opens it with File → Open project file.
+**File → Copy song link** puts the whole song in one link. Paste it into a chat; opening it shows what is in it and
+asks before replacing the song on that computer. It carries notes and sounds, not recordings.
+
+If a chat app cuts the link, use a file: File → Save project file gives a `.humwave.json` file. Send it any way you like; the other person opens it with File → Open project file.

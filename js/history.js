@@ -29,7 +29,7 @@ export function describeChange(a, b) {
   if (p.key !== q.key || p.scale !== q.scale) return 'Changed key';
   if (p.name !== q.name) return `Renamed to "${q.name}"`;
   if (JSON.stringify(p.sections) !== JSON.stringify(q.sections) || p.sectionBars !== q.sectionBars) return 'Changed song sections';
-  if (p.progression !== q.progression) return 'Changed chords';
+  if (String(p.progression) !== String(q.progression)) return 'Changed chords';
   for (const s of b.stems) {
     const o = A.get(s.id);
     const what = [];

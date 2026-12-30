@@ -83,7 +83,9 @@ Click **FL Studio** in the top bar.
 
 ## Working with a friend
 
-- **Now**: File → *Save project file* and send the `.humwave.json` file. Your friend opens it
+- **Link**: File → *Copy song link* and paste it into a chat. It holds the notes and sounds, not your
+  recordings. Opening it asks first, and your friend's own song stays in Versions.
+- **File**: File → *Save project file* and send the `.humwave.json` file. Your friend opens it
   with File → *Open project file*.
 - **Next**: put this folder on GitHub so you both work on the code together (see PLAN.md).
   That needs Git installed on this PC.
