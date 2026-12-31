@@ -2,6 +2,7 @@
 // Uses the app's real menus and buttons. Start with an empty song and no recording:
 //   (await import('/tools/keyfollowtest.js')).run().then(console.table)
 import { inScale, mod } from '../js/theory.js';
+import { progNames } from '../js/wand.js';
 
 const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -44,7 +45,7 @@ export async function run() {
     check(`${cat}: E → G → A# → E gives the first notes and words`, pitches() === p0 && words() === w0);
     set('scale', 'major');
     check(`${cat}: every note fits E major`, outside() === 0, `${Math.round(out0 * 100)}% were outside in E minor`);
-    check(`${cat}: the song won't take over the old chords`, !rt.options.some((o) => o.progression));
+    check(`${cat}: chord names on the cards are the new scale's`, rt.options.every((o) => !o.progression || `${o.title} ${o.desc}`.includes(progNames(state.project, o.progression))));
     set('scale', 'minor');
     check(`${cat}: back to minor gives the first notes and words`, pitches() === p0 && words() === w0);
   }

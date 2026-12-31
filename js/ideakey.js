@@ -1,7 +1,8 @@
 // Keeps the wand's ideas and your hum in the song's key when the key or scale changes, or a change is undone.
 // Each idea remembers how it was first written and is always worked out again from that, so going back
 // (or undoing) gives exactly the first notes, however many keys were tried in between.
-import { NOTE_NAMES, SCALE_LABELS, mod, snapToScale } from './theory.js';
+import { mod } from './theory.js';
+import { placeNote } from './scalemove.js';
 import { progLabel, progNames } from './wand.js';
 
 const UNPITCHED = ['drums', 'sfx'];
@@ -26,22 +27,24 @@ export function fitIdea(idea, project) {
   const h = idea.home, at = `${project.key}|${project.scale}`;
   if (!h || UNPITCHED.includes(h.role) || idea.at === at) return false;
   idea.at = at;
-  const by = keyShift(h.key, project.key), rescaled = h.scale !== project.scale;
-  idea.phrase.notes.forEach((n, i) => { n.m = rescaled ? snapToScale(h.m[i] + by, project.key, project.scale) : h.m[i] + by; });
+  const by = keyShift(h.key, project.key);
+  idea.phrase.notes.forEach((n, i) => { n.m = placeNote(h.m[i] + by, project.key, h.scale, project.scale, h.role); });
   idea.title = h.title;
   idea.desc = h.desc;
-  delete idea.progression;
   if (!h.progression) return true;
-  if (!rescaled) {
-    idea.progression = h.progression;
-    idea.desc = h.desc.replace(progNames(h, h.progression), progNames(project, h.progression));
-  } else {
-    // Snapping bends the chords, so their names no longer hold, and the song must not take over the progression.
-    const moved = `chords moved to ${NOTE_NAMES[project.key]} ${SCALE_LABELS[project.scale].toLowerCase()}`;
-    idea.title = h.title.replace(`: ${progLabel(h, h.progression)}`, '');
-    idea.desc = h.desc.replace(progNames(h, h.progression), moved).replace(' (fits your melody best)', '').replace(/^c/, 'C');
-  }
+  // The chords are the same steps of the new scale, so only their names change.
+  idea.title = h.title.replace(progLabel(h, h.progression), progLabel(project, h.progression));
+  idea.desc = h.desc.replace(progNames(h, h.progression), progNames(project, h.progression));
+  if (h.scale !== project.scale) idea.desc = idea.desc.replace(' (fits your melody best)', '');
   return true;
+}
+
+// For a stem made from an idea that was written in another scale: its first notes, so the stem can go back too.
+export function stemHome(idea, project) {
+  const h = idea.home;
+  if (!h || UNPITCHED.includes(h.role) || h.scale === project.scale) return {};
+  const by = keyShift(h.key, project.key);
+  return { home: { scale: h.scale, m: h.m.map((m) => m + by) } };
 }
 
 // The hum moves with the key menu only: remember how far it was moved at each key…
