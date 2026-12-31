@@ -187,26 +187,54 @@ export const INSTRUMENTS = [
 export const instrumentById = (id) => INSTRUMENTS.find((i) => i.id === id) || INSTRUMENTS[0];
 export const instrumentsInCategory = (cat) => INSTRUMENTS.filter((i) => i.cat === cat);
 
-// Words a user might type in "describe the sound", mapped to sound settings.
+// Words a user might type in "describe the sound", mapped to sound settings. When two rows set the same thing the
+// later row wins, so within a setting they run from weak to strong ("heavy fuzz, tube amp" is a fuzz).
+// say() matches whole words, and skips a word the text turns down ("not too bright", "less echo").
+// none() matches an effect the text rules out ("no reverb", "without wah or echo") and switches it off.
+const EXTRA = String.raw`(?:(?:too|so|very|that|much|any|a|the|more|added|extra|heavy|big|loud|long)\s+|[\w-]+\s+n?or\s+)*`;
+const TURNED_DOWN = String.raw`(?<!\b(?:no|not|non|without|zero|less|never|\w+n['’]t)[\s-]+${EXTRA})`;
+const say = (words) => {
+  // Safari before 16.4 cannot read a look-behind: there, a turned-down word still counts.
+  try { return new RegExp(String.raw`${TURNED_DOWN}\b(?:${words})\b`, 'i'); } catch (e) { return new RegExp(String.raw`\b(?:${words.replace(CHORUS, 'chorus')})\b`, 'i'); }
+};
+const none = (words) => new RegExp(String.raw`\b(?:no|not|non|without|zero)[\s-]+(?:(?:any|added|extra|heavy|big|loud|long)\s+|[\w-]+\s+n?or\s+)*(?:${words})\b`, 'i');
+const DRIVE = String.raw`fuzz\w*|distort\w*|crunch\w*|dirt\w*|grit\w*|overdriv\w*|saturat\w*`;
+const REVERB = String.raw`reverb\w*`;
+const ECHO = String.raw`echo\w*|delay\w*`;
+const LOFI = String.raw`lo-?fi|vinyl|tape`;
+// "Write a chorus" or "the chorus melody" means the part of the song, not the effect.
+const CHORUS = String.raw`(?<!\b(?:a|the|my|this|for|big|catchy)\s+)chorus(?!\s+(?:section|melody|hook|part|for|with))`;
+
 export const SOUND_WORDS = [
-  { re: /fuzz|fuzzy/i, set: { grit: 0.9 } },
-  { re: /distort|heavy|crunch|dirty|gritty|grimy|aggressive|saturat/i, set: { grit: 0.7 } },
-  { re: /overdrive|warm tube|tube amp|valve|amp/i, set: { grit: 0.55 } },
-  { re: /clean|pure|pristine|crisp/i, set: { grit: 0 } },
-  { re: /wah/i, set: { wah: 0.7 } },
-  { re: /chorus|shimmer|lush|wide/i, set: { chorus: 0.6 } },
-  { re: /phaser|phase|swirl|psychedel|trippy/i, set: { phaser: 0.5 } },
-  { re: /lo-?fi|vinyl|dusty|old|tape|retro|vintage/i, set: { lofi: 0.5 } },
-  { re: /8-?bit|bit ?crush|chip/i, set: { lofi: 0.85 } },
-  { re: /reverb|spac|huge|cathedral|epic|ambient|dreamy|ethereal|airy/i, set: { space: 0.8 } },
-  { re: /dry|tight|close|intimate/i, set: { space: 0.1 } },
-  { re: /echo|delay|dub/i, set: { delay: 0.5 } },
-  { re: /bright|sharp|shiny|sparkl/i, set: { bright: 0.85 } },
-  { re: /dark|muffled|warm|mellow|soft|moody/i, set: { bright: 0.25 } },
-  { re: /loud|energetic|hype|hard|punchy|driving|banger/i, set: { energy: 0.9 } },
-  { re: /chill|calm|gentle|relax|laid ?back|smooth/i, set: { energy: 0.35 } },
-  { re: /raw|live|loose/i, set: { humanize: 0.7 } },
-  { re: /tight|quantiz|robotic|precise/i, set: { humanize: 0.05 } },
+  { re: none(DRIVE), set: { grit: 0 } },
+  { re: say(String.raw`amps?|amplifier|valves?`), set: { grit: 0.55 } },
+  { re: say(String.raw`clean\w*|pure|pristine|crisp\w*`), set: { grit: 0 } },
+  { re: say(String.raw`overdriv\w*`), set: { grit: 0.55 } },
+  { re: say(String.raw`distort\w*|heavy|heavier|crunch\w*|dirty|dirt|gritt?y?|grim[ey]|aggressive|saturat\w*`), set: { grit: 0.7 } },
+  { re: say(String.raw`scream(?:ing|er|y)?|shredding|searing`), set: { grit: 0.75, bright: 0.75 } },
+  { re: say(String.raw`fuzz\w*`), set: { grit: 0.9 } },
+  { re: none('wah(?:-?wah)?'), set: { wah: 0 } },
+  { re: say('wah(?:-?wah)?s?'), set: { wah: 0.7 } },
+  { re: none('chorus'), set: { chorus: 0 } },
+  { re: say(String.raw`${CHORUS}|chorused|shimmer\w*|lush|wide`), set: { chorus: 0.6 } },
+  { re: none(String.raw`phas(?:er|ing)`), set: { phaser: 0 } },
+  { re: say(String.raw`phas(?:e|er|ed|ing|y)|swirl\w*|psychedel\w*|trippy`), set: { phaser: 0.5 } },
+  { re: none(LOFI), set: { lofi: 0 } },
+  { re: say(`${LOFI}|dusty|old|retro|vintage`), set: { lofi: 0.5 } },
+  { re: say(String.raw`8-?\s?bit|bit[ -]?crush\w*|chip-?tunes?`), set: { lofi: 0.85 } },
+  { re: none(REVERB), set: { space: 0 } },
+  { re: say(String.raw`${REVERB}|spac(?:e|ey|y|ious)|huge|cathedral|epic|ambient|dream(?:y|ier)|ethereal|airy`), set: { space: 0.8 } },
+  { re: say('dry|tight|close|intimate'), set: { space: 0.1 } },
+  { re: none(ECHO), set: { delay: 0 } },
+  { re: say(`${ECHO}|dub|dubby`), set: { delay: 0.5 } },
+  { re: say(String.raw`bright\w*|sharp|shiny|sparkl\w*`), set: { bright: 0.85 } },
+  // Warm is a gentler top, not a blanket: 0.4 rolls off from about 2.6 kHz, dark's 0.25 from about 1.6 kHz.
+  { re: say(String.raw`warm\w*|mellow|soft\w*`), set: { bright: 0.4 } },
+  { re: say(String.raw`dark\w*|muffled|moody`), set: { bright: 0.25 } },
+  { re: say(String.raw`loud\w*|energetic|hype|hard|harder|punchy|driving|banger`), set: { energy: 0.9 } },
+  { re: say(String.raw`chill\w*|calm|gentle|gently|relax\w*|laid[ -]?back|smooth\w*`), set: { energy: 0.35 } },
+  { re: say('raw|live|loose'), set: { humanize: 0.7 } },
+  { re: say(String.raw`tight|quanti[sz]ed?|robotic|precise`), set: { humanize: 0.05 } },
 ];
 
 export function parseSoundWords(text) {
