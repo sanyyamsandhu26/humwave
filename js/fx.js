@@ -159,6 +159,230 @@ function tipText(t) {
   }
   return t.dataset.tip;
 }
+
+// ---------- Key wheel: see, hear and pick the song's key and mood ----------
+// The top bar's Key and Scale lists are names only. This wheel lets you try a key and a mood by ear first and
+// says what it would do to your notes; nothing changes until you press the button, which then uses those same
+// two lists, so main.js still does all the moving. Notes sit in fifths, so keys that share most notes are
+// neighbours. No frame loop: CSS moves everything, and timers light the notes as they sound.
+(async function keyWheel() {
+  const keySel = document.getElementById('key'), scaleSel = document.getElementById('scale');
+  if (!keySel || !scaleSel || !window.HTMLDialogElement) return;
+  const [T, I, F] = await Promise.all([import('./theory.js'), import('./data/instruments.js'), import('./audio/fxchain.js')]);
+  const MOODS = {
+    major: ['#ffd34d', 'Bright, happy'], minor: ['#7c9cff', 'Sad, serious'],
+    dorian: ['#4cf0a0', 'Cool, soulful'], phrygian: ['#ff6a5e', 'Dark, tense'],
+    lydian: ['#c39bff', 'Dreamy, floating'], mixolydian: ['#ffb35c', 'Easy, rootsy'],
+    harmonicMinor: ['#ff6fa1', 'Dramatic'], minorPent: ['#5ef2ff', 'Simple, tough'],
+    majorPent: ['#b6ff5c', 'Simple, open'], blues: ['#52aeff', 'Gritty, bluesy'],
+  };
+  const app = () => window.humwave;
+  const isTonal = (role) => role !== 'drums' && role !== 'sfx';
+  const spot = (pc) => (pc * 7) % 12; // place on the circle of fifths
+  const at = (deg, r) => [Math.sin((deg * Math.PI) / 180) * r, -Math.cos((deg * Math.PI) / 180) * r];
+  const pt = (deg, r) => at(deg, r).map((v) => v.toFixed(1)).join(' ');
+
+  const opener = document.createElement('button');
+  opener.type = 'button';
+  opener.className = 'kw-open';
+  opener.title = 'Key wheel: hear keys and moods before you pick one';
+  opener.setAttribute('aria-label', 'Open the key wheel');
+  opener.innerHTML = `<svg viewBox="-13 -13 26 26" aria-hidden="true">${T.NOTE_NAMES.map((_, pc) => { const [x, y] = at(spot(pc) * 30, 9.5); return `<circle data-pc="${pc}" cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="1.9"/>`; }).join('')}</svg>`;
+  scaleSel.after(opener);
+
+  const wedge = `M${pt(-14, 190)}A190 190 0 0 1 ${pt(14, 190)}L${pt(13, 128)}A128 128 0 0 0 ${pt(-13, 128)}Z`;
+  const [lx, ly] = at(0, 159);
+  const dlg = document.createElement('dialog');
+  dlg.className = 'kw';
+  dlg.setAttribute('aria-labelledby', 'kwTitle');
+  dlg.innerHTML = `<div class="kw-body">
+    <div class="kw-top"><h2 id="kwTitle">Pick a home note and a mood</h2>
+      <button type="button" class="kw-x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14"/><path d="M19 5L5 19"/></svg></button></div>
+    <svg class="kw-wheel" viewBox="-204 -212 408 416" role="radiogroup" aria-label="Home note">
+      <path class="kw-pin" d="M-9 -211H9L0 -196Z"/>
+      <g class="kw-rotor"><path class="kw-star" pathLength="1"/>
+      ${T.NOTE_NAMES.map((name, pc) => {
+    const a = spot(pc) * 30, [ox, oy] = at(0, 7);
+    return `<g class="kw-key" data-pc="${pc}" role="radio" aria-label="${name.replace('#', ' sharp')}" tabindex="-1" transform="rotate(${a})" style="--ox:${ox}px;--oy:${oy}px"><g class="kw-slide"><path class="seg" d="${wedge}"/><path class="flare" d="${wedge}"/><g transform="translate(${lx} ${ly}) rotate(${-a})"><text class="kw-lab">${name}</text></g></g></g>`;
+  }).join('')}</g>
+      <circle class="kw-hub" r="66"/><text class="kw-now" y="-9"></text><text class="kw-now-s" y="24"></text>
+    </svg>
+    <div class="kw-moods" role="radiogroup" aria-label="Mood">
+      ${Object.keys(T.SCALES).map((s) => `<button type="button" class="kw-mood ${s}" data-scale="${s}" role="radio" tabindex="-1" style="--c:${(MOODS[s] || ['#7c9cff'])[0]}"><svg viewBox="0 0 44 36" aria-hidden="true"><g>${T.SCALES[s].map((n, i) => `<rect style="--i:${i}" x="${1 + n * 3.4}" y="${28 - n * 2.2}" width="3" height="${8 + n * 2.2}" rx="1.2"/>`).join('')}</g></svg><span><b>${T.SCALE_LABELS[s]}</b><small>${(MOODS[s] || ['', ''])[1]}</small></span></button>`).join('')}
+    </div></div>
+    <div class="kw-foot"><p class="kw-effect" role="status"></p>
+      <button type="button" class="kw-hear"><svg viewBox="0 0 22 18" aria-hidden="true">${[0, 1, 2, 3].map((i) => `<rect style="--i:${i}" x="${i * 6}" y="0" width="4" height="18" rx="1.5"/>`).join('')}</svg><span>Hear it</span></button>
+      <button type="button" class="kw-undo" hidden>Undo</button>
+      <button type="button" class="kw-use"></button></div>`;
+  document.body.appendChild(dlg);
+  const q = (s) => dlg.querySelector(s);
+  const wheel = q('.kw-wheel'), star = q('.kw-star'), hear = q('.kw-hear'), use = q('.kw-use'), undo = q('.kw-undo');
+  const keys = [...dlg.querySelectorAll('.kw-key')], moods = [...dlg.querySelectorAll('.kw-mood')];
+
+  let key = 0, scale = 'minor', rot = 0, starFor = '', justSet = false;
+  const song = () => app().state.project;
+  const nameOf = (k, s) => `${T.NOTE_NAMES[k]} ${T.SCALE_LABELS[s]}`;
+
+  // The same sums main.js does: move by the shortest way, then snap to the scale if the scale changes.
+  function effect() {
+    const p = song();
+    if (app().rt.rec !== 'idle') return 'You are recording. Finish the take before changing the key.';
+    const same = p.key === key && p.scale === scale;
+    if (same) return justSet ? `Done. Your song is in ${nameOf(key, scale)}.` : 'This is where your song is now. Tap any note or mood to try it.';
+    let diff = T.mod(key - p.key, 12);
+    if (diff > 6) diff -= 12;
+    const notes = app().state.stems.filter((s) => isTonal(s.role)).flatMap((s) => s.phrase.notes);
+    if (!notes.length) return `New ideas will be written in ${nameOf(key, scale)}.`;
+    const by = Math.abs(diff);
+    const move = diff ? `Your notes move ${diff > 0 ? 'up' : 'down'} ${by} semitone${by > 1 ? 's' : ''}` : '';
+    if (p.scale === scale) return `${move}. The tune stays the same.`;
+    const bent = notes.filter((n) => T.snapToScale(n.m + diff, key, scale) !== n.m + diff).length;
+    const fit = !bent ? `all ${notes.length} notes already fit this mood` : `${bent} of ${notes.length} notes ${bent > 1 ? 'change' : 'changes'} to fit this mood`;
+    return move ? `${move}, and ${fit}.` : `${fit[0].toUpperCase()}${fit.slice(1)}${bent ? '' : ', so nothing changes until new ideas'}.`;
+  }
+
+  function paint() {
+    const p = song(), pcs = T.scalePcs(key, scale), same = p.key === key && p.scale === scale;
+    dlg.style.setProperty('--mood', (MOODS[scale] || ['#7c9cff'])[0]);
+    // Turn the short way round, so the wheel never spins back through everything.
+    const goal = -spot(key) * 30;
+    rot = goal + 360 * Math.round((rot - goal) / 360);
+    wheel.style.setProperty('--rot', `${rot}deg`);
+    keys.forEach((k) => {
+      const pc = +k.dataset.pc, home = pc === key;
+      k.classList.toggle('in', pcs.includes(pc));
+      k.classList.toggle('home', home);
+      k.setAttribute('aria-checked', String(home));
+      k.setAttribute('tabindex', home ? '0' : '-1');
+    });
+    moods.forEach((m) => { const on = m.dataset.scale === scale; m.setAttribute('aria-checked', String(on)); m.tabIndex = on ? 0 : -1; });
+    if (starFor !== `${key}${scale}`) {
+      starFor = `${key}${scale}`;
+      star.setAttribute('d', `M${pcs.map((pc) => pt(spot(pc) * 30, 120)).join('L')}Z`);
+      star.classList.remove('draw'); void star.getBoundingClientRect(); star.classList.add('draw');
+    }
+    q('.kw-now').textContent = T.NOTE_NAMES[key];
+    q('.kw-now-s').textContent = T.SCALE_LABELS[scale];
+    q('.kw-effect').textContent = effect();
+    use.disabled = same || app().rt.rec !== 'idle';
+    use.textContent = same ? `In ${nameOf(key, scale)}` : `Use ${nameOf(key, scale)}`;
+    undo.hidden = !(same && justSet);
+  }
+
+  // The dial in the top bar shows the song itself, not what is being tried.
+  let dialFor = '';
+  function paintDial() {
+    if (!app()) return;
+    const p = song(), pcs = T.scalePcs(p.key, p.scale), now = `${p.key}${p.scale}`;
+    opener.style.setProperty('--mood', (MOODS[p.scale] || ['#7c9cff'])[0]);
+    opener.querySelectorAll('circle').forEach((c) => { const pc = +c.dataset.pc; c.classList.toggle('in', pcs.includes(pc)); c.classList.toggle('home', pc === p.key); });
+    if (dialFor && dialFor !== now) { opener.classList.remove('changed'); void opener.offsetWidth; opener.classList.add('changed'); }
+    dialFor = now;
+  }
+  opener.addEventListener('animationend', () => opener.classList.remove('changed'));
+
+  // ----- Sound: the scale upwards, then its home chord, on the picked instrument (piano for drums and effects) -----
+  let take = 0, timers = [], tapTimer = 0;
+  function quiet() {
+    take++;
+    clearTimeout(tapTimer);
+    timers.forEach(clearTimeout);
+    timers = [];
+    hear.classList.remove('on');
+    hear.lastElementChild.textContent = 'Hear it';
+    keys.forEach((k) => k.classList.remove('sounding'));
+  }
+  async function sound() {
+    quiet();
+    if (app().rt.rec !== 'idle') return;
+    const mine = take, player = app().player;
+    const picked = I.instrumentById(app().state.instrumentId);
+    const inst = picked && isTonal(picked.role) && picked.cat !== 'percussion' ? picked : I.instrumentById('piano_grand');
+    const [lo, hi] = inst.range || [48, 84];
+    let base = 60 + key - (key > 6 ? 12 : 0);
+    while (base + 12 > hi && base - 12 >= lo) base -= 12;
+    while (base < lo) base += 12;
+    const steps = [...T.SCALES[scale], 12];
+    const notes = steps.map((n, i) => ({ m: base + n, t: i * 0.5, d: 0.48, v: 0.72 }));
+    const end = steps.length * 0.5 + 0.25;
+    const chord = inst.role === 'bass' ? [key] : T.diatonicChord(key, T.HARMONY_FOR_SCALE[scale], 1);
+    chord.forEach((pc) => notes.push({ m: base + T.mod(pc - key, 12), t: end, d: 2.4, v: 0.68 }));
+    hear.classList.add('on');
+    hear.lastElementChild.textContent = 'Stop';
+    try {
+      await player.audition(inst, { ...F.DEFAULT_SOUND, ...inst.fx }, notes, 130);
+    } catch (e) {
+      if (mine === take) { quiet(); q('.kw-effect').textContent = 'That sound could not be loaded. Check your connection and try again.'; }
+      return;
+    }
+    if (mine !== take) { if (!hear.classList.contains('on') && player.mode === 'preview') player.stop(); return; } // closed while it loaded
+    const beat = 60000 / 130;
+    notes.forEach((n) => timers.push(setTimeout(() => {
+      const k = keys.find((x) => +x.dataset.pc === T.mod(n.m, 12));
+      k.classList.remove('sounding'); void k.getBoundingClientRect(); k.classList.add('sounding');
+      timers.push(setTimeout(() => k.classList.remove('sounding'), n.t === end ? 900 : 200));
+    }, 50 + n.t * beat)));
+    timers.push(setTimeout(quiet, 50 + (end + 2.4) * beat));
+  }
+  // Trying a note plays it, except over a playing song: there, only Hear it may stop the song.
+  function tryOut(k, s) {
+    key = k; scale = s; justSet = false;
+    paint();
+    quiet();
+    if (app().player.mode !== 'song') tapTimer = setTimeout(sound, 140);
+  }
+
+  hear.onclick = () => {
+    if (hear.classList.contains('on')) { quiet(); app().player.stop(); } else sound();
+  };
+  use.onclick = () => {
+    const p = song();
+    if (app().player.mode !== 'song') { quiet(); app().player.stop(); }
+    const set = (sel, v) => { sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); };
+    if (p.key !== key) set(keySel, String(key));
+    if (p.scale !== scale) set(scaleSel, scale);
+    justSet = true;
+    paint();
+    dlg.classList.remove('locked'); void dlg.offsetWidth; dlg.classList.add('locked');
+    undo.focus();
+  };
+  undo.onclick = () => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+    follow();
+    keys[key].focus();
+  };
+  function follow() { key = song().key; scale = song().scale; justSet = false; if (dlg.open) paint(); paintDial(); }
+
+  wheel.addEventListener('click', (e) => { const k = e.target.closest('.kw-key'); if (k) { tryOut(+k.dataset.pc, scale); k.focus({ preventScroll: true }); } });
+  q('.kw-moods').addEventListener('click', (e) => { const m = e.target.closest('.kw-mood'); if (m) tryOut(key, m.dataset.scale); });
+  dlg.addEventListener('keydown', (e) => {
+    e.stopPropagation(); // Space and the page's other shortcuts stay out of the window
+    const k = e.target.closest('.kw-key'), m = e.target.closest('.kw-mood');
+    if (!k && !m) return;
+    const dir = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (dir) {
+      e.preventDefault();
+      if (k) tryOut(T.mod(key + dir * 7, 12), scale); // one place round the wheel
+      else tryOut(key, moods[T.mod(moods.indexOf(m) + dir, moods.length)].dataset.scale);
+      dlg.querySelector(k ? '.kw-key.home' : '.kw-mood[aria-checked=true]').focus();
+    } else if (k && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); tryOut(+k.dataset.pc, scale); }
+  });
+  opener.onclick = () => { follow(); starFor = ''; dlg.showModal(); paint(); keys[key].focus(); };
+  const shut = () => { if (hear.classList.contains('on')) app().player.stop(); quiet(); dlg.close(); };
+  q('.kw-x').onclick = shut;
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) shut(); });
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); shut(); }); // Esc
+
+  // main.js redraws both lists after an undo, a build or an opened project; its own handlers run on change.
+  let queued = false;
+  const later = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; if (dlg.open && justSet) paintDial(); else follow(); }, 0); };
+  new MutationObserver(later).observe(keySel, { childList: true });
+  keySel.addEventListener('change', later);
+  scaleSel.addEventListener('change', later);
+  const ready = () => (app() ? paintDial() : setTimeout(ready, 60));
+  ready();
+})();
+
 function showBubble(t) {
   const text = tipText(t);
   if (!text) return;
