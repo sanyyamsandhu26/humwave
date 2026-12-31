@@ -1,0 +1,123 @@
+/* ---------- Power-up: what you see while Humwave starts, and when it can't ----------
+   The inline script at the top of index.html sets html[data-boot]:
+     loading  the page is up, the sound engine or the app is still on its way
+     ready    everything runs; the panels light up in order, once (removed after a second)
+     failed   something never arrived: one clear card says what, and how to get going again
+   #boot draws one signal in three parts. Each part stays a flat line until that piece has really arrived,
+   then springs into its own shape: a voice curve (page), a sawtooth (sound engine), notes (studio).
+   Only transform and opacity move. */
+
+/* If this file and the script are here, #boot replaces the plain red message. */
+html[data-boot] #noTone { display: none !important; }
+
+.boot { --p1: #5ef2ff; --p2: #b98cff; --p3: #4cf0a0; --bad: #ff4f8b;
+  position: fixed; z-index: 120; left: 50%; bottom: 26px; width: min(420px, calc(100vw - 24px)); translate: -50% 0;
+  opacity: 0; visibility: hidden; pointer-events: none; }
+.boot-card { position: relative; padding: 14px 18px 12px; border-radius: 22px; border: 1px solid rgba(94, 242, 255, .28);
+  background: linear-gradient(160deg, #161c2e, #0b0e18); box-shadow: 0 24px 60px -20px #000, 0 0 34px -8px rgba(94, 242, 255, .35); }
+.boot-title { margin: 0 0 2px; font-size: 16px; font-weight: 600; color: var(--text); }
+.boot-why, .boot-safe, .boot-auto { margin: 0; font-size: 14px; line-height: 1.5; color: #b9bfd6; }
+
+/* A quick start never shows the capsule: the script adds .show only after 300 ms. */
+html[data-boot="loading"] .boot.show { opacity: 1; visibility: visible; transition: opacity .25s; animation: boot-in .5s cubic-bezier(.2, 1.4, .4, 1); }
+@keyframes boot-in { from { transform: translateY(40px) scale(.92); } }
+html[data-boot="ready"] .boot.show { visibility: visible; animation: boot-out .55s cubic-bezier(.5, 0, .8, .4) both; }
+@keyframes boot-out { 0%, 25% { opacity: 1; transform: none; } 45% { opacity: 1; transform: scale(1.05); } 100% { opacity: 0; transform: scale(1.5, .02); } }
+
+/* The signal */
+.boot-sig { display: block; width: 100%; height: 62px; margin: 4px 0 0; overflow: visible; }
+.boot-sig path, .boot-sig line { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.boot-sig .flat { stroke: #465072; stroke-dasharray: 1 7; transition: opacity .2s; }
+.boot-sig .shape { stroke: var(--p); transform: scaleY(0); opacity: 0; transform-origin: 0 30px; transition: transform .7s cubic-bezier(.2, 2.4, .4, 1), opacity .15s; }
+.boot-sig .glow { stroke: var(--p); stroke-width: 9; opacity: 0; }
+.boot-sig .pulse { fill: #fff; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.boot-part { --p: var(--p1); }
+.boot-part[data-part="engine"] { --p: var(--p2); }
+.boot-part[data-part="studio"] { --p: var(--p3); }
+.boot-part.on .flat { opacity: 0; }
+.boot-part.on .shape { transform: scaleY(1); opacity: 1; }
+.boot-part.on .shape.glow { opacity: .16; }
+/* A pulse runs along the part that is on its way right now. */
+.boot-part.now .flat { stroke: var(--p); }
+.boot-part.now .pulse { opacity: 1; animation: boot-run 1.1s cubic-bezier(.5, 0, .5, 1) infinite; }
+@keyframes boot-run { 0% { transform: translateX(4px) scale(.4); } 50% { transform: translateX(48px) scale(1.2); } 100% { transform: translateX(94px) scale(.4); } }
+.boot-names { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; padding: 0; list-style: none; text-align: center; font-size: 14px; color: #8f96b2; }
+.boot-names li { transition: color .3s; }
+.boot-names li.now { color: var(--text); }
+.boot-names li.on { color: var(--p1); }
+.boot-names li.on:nth-child(2) { color: var(--p2); }
+.boot-names li.on:nth-child(3) { color: var(--p3); }
+.boot-slow { margin: 8px 0 0; font-size: 14px; color: var(--amber); text-align: center; }
+
+/* Pressing something before it works: the capsule shakes its head instead of the page ignoring you. */
+.boot.nudge .boot-card { animation: boot-nudge .4s; }
+@keyframes boot-nudge { 20% { transform: translateX(-9px); } 45% { transform: translateX(7px); } 70% { transform: translateX(-4px); } }
+
+/* ----- The page while it loads: real panels, ghost tiles where the lists will be ----- */
+html[data-boot="loading"] :is(.topbar, main) :is(button, select, input, label.check) { cursor: progress; }
+html[data-boot="loading"] .panel:not(.prompt-panel) { opacity: .72; }
+html[data-boot="loading"] :is(#categories, #instruments, #genres):empty { display: block; border-radius: 12px; opacity: .8;
+  background: repeating-linear-gradient(90deg, rgba(94, 242, 255, .09) 0 calc(25% - 9px), transparent 0 25%); }
+html[data-boot="loading"] #promptExamples:empty { min-height: 62px; }
+html[data-boot="loading"] #categories:empty { height: 142px; background: repeating-linear-gradient(90deg, rgba(94, 242, 255, .09) 0 calc(16.666% - 9px), transparent 0 16.666%);
+  -webkit-mask: repeating-linear-gradient(#000 0 66px, transparent 0 76px); mask: repeating-linear-gradient(#000 0 66px, transparent 0 76px); }
+@media (max-width: 1250px) { html[data-boot="loading"] #categories:empty { height: 218px; background: repeating-linear-gradient(90deg, rgba(94, 242, 255, .09) 0 calc(25% - 9px), transparent 0 25%); } }
+@media (max-width: 520px) { html[data-boot="loading"] #categories:empty { height: 294px; background: repeating-linear-gradient(90deg, rgba(94, 242, 255, .09) 0 calc(33.333% - 9px), transparent 0 33.333%); } }
+html[data-boot="loading"] #instruments:empty { height: 190px; background: rgba(185, 140, 255, .08);
+  -webkit-mask: repeating-linear-gradient(#000 0 40px, transparent 0 50px); mask: repeating-linear-gradient(#000 0 40px, transparent 0 50px); }
+html[data-boot="loading"] #genres:empty { height: 140px;
+  -webkit-mask: repeating-linear-gradient(#000 0 26px, transparent 0 38px); mask: repeating-linear-gradient(#000 0 26px, transparent 0 38px); }
+
+/* ----- Lights on: each panel comes up in step order ----- */
+html[data-boot="ready"] .panel { animation: boot-panel .5s cubic-bezier(.2, 1.2, .4, 1) backwards; }
+html[data-boot="ready"] #panel1 { animation-delay: .06s; }
+html[data-boot="ready"] #panel2 { animation-delay: .12s; }
+html[data-boot="ready"] #panel3 { animation-delay: .18s; }
+html[data-boot="ready"] #panel4 { animation-delay: .24s; }
+@keyframes boot-panel { from { opacity: .55; transform: translateY(14px); } }
+
+/* ----- It can't start ----- */
+.boot-help { display: none; }
+html[data-boot="failed"] body { overflow: hidden; }
+html[data-boot="failed"] :is(.topbar, .viz-strip, main) { opacity: .22; }
+html[data-boot="failed"] .boot { opacity: 1; visibility: visible; pointer-events: auto; bottom: auto; top: 50%; translate: -50% -50%; width: min(460px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; }
+html[data-boot="failed"] .boot-card { padding: 22px 24px 24px; border-color: color-mix(in srgb, var(--bad) 50%, transparent); box-shadow: 0 0 0 100vmax rgba(5, 6, 11, .55), 0 0 60px -14px var(--bad); }
+html[data-boot="failed"] .boot-help { display: grid; gap: 10px; margin-top: 16px; }
+html[data-boot="failed"] .boot-title { font-size: 20px; }
+html[data-boot="failed"] .boot-slow { display: none; }
+.boot-safe:not(:empty) { padding: 9px 12px; border-radius: 12px; color: #c9f8e0; background: rgba(76, 240, 160, .1); overflow-wrap: anywhere; }
+.boot-auto { color: #9aa1bb; }
+
+/* The part that never arrived snaps in the middle, and the two ends spark. */
+.boot-sig .snap { stroke: var(--bad); opacity: 0; }
+.boot-sig .spark { stroke: #ffd0dc; stroke-width: 2; opacity: 0; transform-origin: 50px 30px; }
+.boot-part.broken .flat, .boot-part.broken .pulse { opacity: 0; animation: none; }
+.boot-part.broken .snap { opacity: 1; }
+.boot-part.broken .snap.l { transform-origin: 0 30px; animation: boot-snap-l .6s cubic-bezier(.2, 2.6, .4, 1) both; }
+.boot-part.broken .snap.r { transform-origin: 100px 30px; animation: boot-snap-r .6s cubic-bezier(.2, 2.6, .4, 1) both; }
+.boot-part.broken .spark { opacity: .9; animation: boot-spark 2.6s .5s infinite; }
+@keyframes boot-snap-l { from { transform: rotate(-22deg); } }
+@keyframes boot-snap-r { from { transform: rotate(22deg); } }
+@keyframes boot-spark { 0%, 8%, 100% { opacity: 0; transform: scale(.3); } 3% { opacity: 1; transform: scale(1.25); } 5% { opacity: .2; } 6% { opacity: 1; transform: scale(1); } }
+.boot-names li.broken { color: #ff8db3; }
+
+/* Try again: a plug and a socket. Hover brings them close, pressing seats the plug and the current flows. */
+.boot-retry { position: relative; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 50px; margin-top: 4px; overflow: hidden;
+  border: 1px solid var(--p1); border-radius: 16px; background: linear-gradient(100deg, #103642, #2a1f4d); color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; }
+.boot-retry:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.boot-retry svg { width: 64px; height: 28px; fill: none; stroke: var(--p1); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.boot-retry .plug, .boot-retry .sock { transition: transform .35s cubic-bezier(.2, 1.8, .4, 1); }
+.boot-retry .sock { stroke: var(--p2); }
+.boot-retry:is(:hover, :focus-visible) .plug { transform: translateX(3px); }
+.boot-retry:is(:hover, :focus-visible) .sock { transform: translateX(-3px); }
+.boot-retry.seated .plug { transform: translateX(6px); }
+.boot-retry.seated .sock { transform: translateX(-6px); }
+.boot-retry::after { content: ''; position: absolute; inset: 0; opacity: 0; background: linear-gradient(90deg, transparent, rgba(94, 242, 255, .7), transparent); transform: translateX(-100%); }
+.boot-retry.seated::after { opacity: 1; animation: boot-current .3s linear both; }
+@keyframes boot-current { to { transform: translateX(100%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-boot] .boot, html[data-boot] .boot *, html[data-boot] .boot *::after, html[data-boot="ready"] .panel { animation: none !important; transition: none !important; }
+  html[data-boot="ready"] .boot.show { opacity: 0; }
+  .boot-part.now .pulse { transform: translateX(48px); }
+}

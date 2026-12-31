@@ -2,6 +2,92 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <link rel="stylesheet" href="css/boot.css" />
+  <script>
+    // Power-up (css/boot.css): shows what has arrived while Humwave starts, and what to do when it can't.
+    // Inline and first, because no module runs when the sound engine or one of the modules is missing.
+    (() => {
+      const root = document.documentElement, $ = (id) => document.getElementById(id);
+      const TYPED = 'humwave.typed';
+      const isApp = (n) => n.tagName === 'SCRIPT' && n.type === 'module';
+      const isEngine = (n) => n.tagName === 'SCRIPT' && /\/tone@/i.test(n.src);
+      let engine = false, over = false, broken = '';
+      root.dataset.boot = 'loading';
+
+      function paint() {
+        if (!$('boot')) return;
+        const on = { page: true, engine, studio: root.dataset.boot === 'ready' };
+        const now = engine ? 'studio' : 'engine';
+        document.querySelectorAll('#boot [data-part]').forEach((n) => {
+          const p = n.dataset.part;
+          n.classList.toggle('on', on[p]);
+          n.classList.toggle('now', !over && p === now);
+          n.classList.toggle('broken', p === broken);
+        });
+      }
+      function finish() {
+        if (over) return;
+        if (!window.humwave) { fail(); return; }
+        over = true;
+        root.dataset.boot = 'ready';
+        paint();
+        const box = $('promptText'), typed = sessionStorage.getItem(TYPED);
+        sessionStorage.removeItem(TYPED);
+        if (typed && !box.value) { box.value = typed; box.dispatchEvent(new Event('input', { bubbles: true })); }
+        setTimeout(() => { delete root.dataset.boot; $('boot').remove(); $('noTone').hidden = true; }, 1000);
+      }
+      function fail() {
+        if (over) return;
+        over = true;
+        root.dataset.boot = 'failed';
+        const offline = !navigator.onLine;
+        const [title, why] = offline ? ["You're offline", "Part of Humwave comes from the internet, and it can't be reached right now."]
+          : !engine ? ["The sound engine didn't arrive", 'The connection dropped, or something is blocking cdn.jsdelivr.net, such as an ad blocker or a school or work network.']
+          : ["Humwave didn't start", 'A part of the app is missing or damaged. Trying again often fixes it.'];
+        $('bootTitle').textContent = title;
+        $('bootWhy').textContent = why;
+        $('bootAuto').textContent = offline ? "When you're back online, Humwave starts by itself." : '';
+        try {
+          const s = JSON.parse(localStorage.getItem('humwave.v1'));
+          const n = s.stems.length;
+          if (n) $('bootSafe').textContent = `Your song is still saved in this browser: ${s.project.name}, ${n} stem${n === 1 ? '' : 's'}.`;
+        } catch (e) { /* nothing saved yet */ }
+        broken = engine ? 'studio' : 'engine';
+        paint();
+        document.querySelectorAll('.topbar, .viz-strip, main').forEach((n) => { n.inert = true; });
+        $('boot').setAttribute('role', 'alertdialog');
+        $('bootRetry').focus({ preventScroll: true });
+        $('bootRetry').onclick = retry;
+        window.addEventListener('online', retry);
+      }
+      function retry() {
+        const b = $('bootRetry');
+        if (b.classList.contains('seated')) return;
+        b.classList.add('seated');
+        try { if ($('promptText').value) sessionStorage.setItem(TYPED, $('promptText').value); } catch (e) { /* storage blocked */ }
+        setTimeout(() => location.reload(), 320);
+      }
+
+      // "load" and "error" of a script don't bubble, but they can be caught on the way down.
+      document.addEventListener('load', (e) => {
+        if (isEngine(e.target)) { engine = !!window.Tone; paint(); }
+        if (isApp(e.target)) finish();
+      }, true);
+      document.addEventListener('error', (e) => { if (isApp(e.target) || isEngine(e.target)) fail(); }, true);
+      window.addEventListener('load', finish);
+      document.addEventListener('DOMContentLoaded', () => paint());
+      setTimeout(() => { if (!over && $('boot')) { paint(); $('boot').classList.add('show'); } }, 300);
+      setTimeout(() => { if (!over && $('boot')) $('bootSlow').hidden = false; }, 8000);
+      // Controls can't answer yet. You can type your idea already; anything else gets a clear "not yet".
+      document.addEventListener('click', (e) => {
+        if (over || !e.target.closest('button, select, input, label')) return;
+        e.preventDefault();
+        const b = $('boot');
+        b.classList.add('show');
+        b.classList.remove('nudge'); void b.offsetWidth; b.classList.add('nudge');
+      }, true);
+    })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Humwave</title>
   <meta name="theme-color" content="#07080d" />
@@ -12,7 +98,7 @@
   <link rel="stylesheet" href="css/app.css" />
   <link rel="stylesheet" href="css/steps.css" />
   <!-- Audio engine: Tone.js (MIT license) -->
-  <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>
 </head>
 <body>
   <div id="noTone" class="fatal" hidden>
@@ -96,6 +182,29 @@
       <button id="vizBig" class="chip">Big view</button>
     </div>
   </section>
+
+  <!-- Power-up: see css/boot.css and the script at the top -->
+  <div id="boot" class="boot" role="status" aria-labelledby="bootTitle" aria-describedby="bootWhy">
+    <div class="boot-card">
+      <h2 class="boot-title" id="bootTitle">Humwave is powering up</h2>
+      <svg class="boot-sig" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true">
+        <g class="boot-part" data-part="page"><line class="flat" x1="4" y1="30" x2="96" y2="30"/><path class="shape glow" d="M4 30C12 4 20 4 27 30S42 56 50 30 66 4 73 30 88 56 96 30"/><path class="shape" d="M4 30C12 4 20 4 27 30S42 56 50 30 66 4 73 30 88 56 96 30"/></g>
+        <g transform="translate(100 0)"><g class="boot-part" data-part="engine"><line class="flat" x1="4" y1="30" x2="96" y2="30"/><path class="shape glow" d="M4 30L20 8V52L43 8V52L66 8V52L89 8V30H96"/><path class="shape" d="M4 30L20 8V52L43 8V52L66 8V52L89 8V30H96"/><circle class="pulse" cy="30" r="4"/><path class="snap l" d="M4 30H34L42 20"/><path class="snap r" d="M58 40L66 30H96"/><path class="spark" d="M50 17V24M50 36V43M42 30H46M54 30H58"/></g></g>
+        <g transform="translate(200 0)"><g class="boot-part" data-part="studio"><line class="flat" x1="4" y1="30" x2="96" y2="30"/><path class="shape glow" d="M4 44H18M26 30H40M48 14H62M70 24H78M84 36H96"/><path class="shape" d="M4 44H18M26 30H40M48 14H62M70 24H78M84 36H96"/><circle class="pulse" cy="30" r="4"/><path class="snap l" d="M4 30H34L42 20"/><path class="snap r" d="M58 40L66 30H96"/><path class="spark" d="M50 17V24M50 36V43M42 30H46M54 30H58"/></g></g>
+      </svg>
+      <ul class="boot-names"><li data-part="page">Page</li><li data-part="engine">Sound engine</li><li data-part="studio">Studio</li></ul>
+      <p class="boot-slow" id="bootSlow" hidden>Slow connection, still loading. You can type your idea already.</p>
+      <div class="boot-help">
+        <p class="boot-why" id="bootWhy"></p>
+        <p class="boot-safe" id="bootSafe"></p>
+        <button type="button" class="boot-retry" id="bootRetry">
+          <svg viewBox="0 0 64 28" aria-hidden="true"><g class="plug"><path d="M1 14H12M12 6H20V22H12zM20 10H26M20 18H26"/></g><g class="sock"><path d="M63 14H52M52 5H38V23H52zM38 10H42M38 18H42"/></g></svg>
+          Try again
+        </button>
+        <p class="boot-auto" id="bootAuto"></p>
+      </div>
+    </div>
+  </div>
 
   <main class="grid">
     <!-- Prompt studio: type an idea, get stems or a whole instrumental -->
