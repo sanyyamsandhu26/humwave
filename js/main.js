@@ -2,7 +2,7 @@
 import './audio/context.js'; // must come first: sets up the audio context before any sound is created
 import { CATEGORIES, instrumentById, instrumentsInCategory, parseSoundWords } from './data/instruments.js';
 import { GENRES, GENRE_GROUPS, genreById } from './data/genres.js';
-import { NOTE_NAMES, SCALES, SCALE_LABELS, detectKey, isMinorish, midiToName, snapToScale, mod } from './theory.js';
+import { NOTE_NAMES, SCALES, SCALE_LABELS, detectKey, isMinorish, midiToName, mod } from './theory.js';
 import { celebrate } from './fx.js';
 import { History, saveVersion, maybeAutoVersion, initVersions, listVersions, getVersion, deleteVersion, saveTake, listTakes, takeSamples, timeAgo } from './history.js';
 import { DEFAULT_SOUND } from './audio/fxchain.js';
@@ -16,6 +16,8 @@ import { makeTick, findDelay, trustworthy, remember } from './capture/latency.js
 import { detectMelody } from './capture/pitch.js';
 import { detectBeats } from './capture/beats.js';
 import { wandOptions, fingerprint } from './wand.js';
+import { keyShift, rememberIdea, fitIdea, stemHome, moveHum, returnHum } from './ideakey.js';
+import { rescaleStem, shiftStem } from './scalemove.js';
 import { SECTION_NAMES, songBeats, stemEvents } from './song.js';
 import { composeFromPrompt, describeSpec, PROMPT_EXAMPLES } from './compose.js';
 import { buildMidi, downloadBytes } from './export/midi.js';
@@ -84,6 +86,7 @@ function songNow() { return JSON.parse(JSON.stringify({ project: state.project, 
 function applySong(song) {
   state.project = { ...defaultState().project, ...song.project };
   state.stems = song.stems;
+  if (rt.source && rt.sourceKind === 'melody') returnHum(rt.source, state.project.key);
   rt.openStem = null;
   try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* ignore */ }
   renderAll();
@@ -558,6 +561,7 @@ function runWand() {
         bars: useSource ? rt.source.bars : state.project.sectionBars,
         history: rt.wandHistory, round: rt.wandRound,
       });
+      rt.options.forEach((o) => rememberIdea(o, state.project, i.role));
       rt.options.forEach((o) => rt.wandHistory.push({ title: o.title, fp: fingerprint(o.phrase.notes) }));
       if (rt.wandHistory.length > 60) rt.wandHistory.splice(0, rt.wandHistory.length - 60);
       rt.wandRound++;
@@ -575,7 +579,22 @@ function runWand() {
   }, 120);
 }
 
+// Ideas follow the song's key and scale. One that is playing starts again, so you hear the new key.
+let refitTimer;
+function fitIdeas() {
+  const moved = rt.options.filter((o) => fitIdea(o, state.project)).length;
+  const idx = rt.playingOpt;
+  if (!moved || idx === -1 || player.mode !== 'preview') return;
+  clearTimeout(refitTimer);
+  refitTimer = setTimeout(() => {
+    if (rt.playingOpt !== idx || player.mode !== 'preview') return;
+    rt.playingOpt = -1;
+    previewOption(idx);
+  }, 120);
+}
+
 function renderOptions() {
+  fitIdeas();
   const box = $('options');
   if (!rt.options.length) { box.replaceChildren(); $('rerollBtn').hidden = true; return; }
   const i = inst();
@@ -624,6 +643,7 @@ function keepOption(idx) {
     name: i.name, title: o.title, instrumentId: i.id, genreId: state.genreId, role: i.role,
     phrase: JSON.parse(JSON.stringify(o.phrase)), sound: currentSound(), sections: state.project.sections.map(() => true),
     muted: false, solo: false, seed: Math.floor(Math.random() * 1e6), color: STEM_COLORS[state.stems.length % STEM_COLORS.length], fromOption: tag,
+    ...stemHome(o, state.project),
   };
   if (o.progression && !state.project.progression) state.project.progression = o.progression;
   if (!state.stems.length) state.project.genreId = state.genreId;
@@ -692,7 +712,7 @@ function stemExtra(s, i) {
   });
   const transpose = (n) => {
     if (i.role === 'drums' || i.role === 'sfx') return;
-    s.phrase.notes.forEach((x) => { x.m += n; });
+    shiftStem(s, n);
     save(); renderStems(); restartIfPlaying();
   };
   return el('div', { class: 'stem-extra' }, ...sl,
@@ -853,20 +873,18 @@ function renderTopbar() {
 
 function changeKey(newKey) {
   const p = state.project;
-  let diff = mod(newKey - p.key, 12);
-  if (diff > 6) diff -= 12;
-  state.stems.forEach((s) => { if (!['drums', 'sfx'].includes(s.role)) s.phrase.notes.forEach((n) => { n.m += diff; }); });
-  if (rt.source && rt.sourceKind === 'melody') rt.source.notes.forEach((n) => { n.m += diff; });
+  const diff = keyShift(p.key, newKey);
+  state.stems.forEach((s) => shiftStem(s, diff));
+  if (rt.source && rt.sourceKind === 'melody') moveHum(rt.source, p.key, newKey);
   p.key = newKey;
-  save(); renderStems(); restartIfPlaying();
+  save(); renderOptions(); renderStems(); restartIfPlaying();
 }
 
 function changeScale(scale) {
   const p = state.project;
-  p.scale = scale;
-  p.progression = null;
-  state.stems.forEach((s) => { if (!['drums', 'sfx'].includes(s.role)) s.phrase.notes.forEach((n) => { n.m = snapToScale(n.m, p.key, scale); }); });
-  save(); renderStems(); restartIfPlaying();
+  state.stems.forEach((s) => rescaleStem(s, p.key, p.scale, scale));
+  p.scale = scale; // the song's chords stay: they are steps of the scale, and the stems moved the same way
+  save(); renderOptions(); renderStems(); restartIfPlaying();
 }
 
 function markSteps() {
