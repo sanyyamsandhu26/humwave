@@ -8,6 +8,8 @@ import { History, saveVersion, maybeAutoVersion, initVersions, listVersions, get
 import { DEFAULT_SOUND } from './audio/fxchain.js';
 import { player } from './audio/player.js';
 import { midiOut } from './audio/midiout.js';
+import { isTake, takeInstrumentId, missing as missingTakes, packRecordings, unpackRecordings } from './audio/voicetake.js';
+import { takeOf, protectTakes } from './history.js';
 import { isSoundfontLoaded, loadSoundfont } from './audio/soundfont.js';
 import { isSampleSetLoaded, loadSampleSet } from './audio/sampler.js';
 import { scheduleTrim } from './audio/memory.js';
@@ -66,6 +68,7 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 300);
   scheduleTrim(neededInstruments);
+  checkVoiceStems();
 }
 // Instruments whose samples must stay in memory: the one picked and every one in the song.
 function neededInstruments() {
@@ -91,6 +94,7 @@ function applySong(song) {
 }
 const undoHist = new History(() => ({ project: state.project, stems: state.stems }), applySong);
 undoHist.onchange = () => renderHistoryUi(false);
+protectTakes(() => [JSON.stringify(state.stems), localStorage.getItem(STORE), ...[...undoHist.undoStack, ...undoHist.redoStack].map((s) => s.json)]);
 function doUndo() {
   const label = undoHist.undo();
   toast(label ? `Undid: ${label}` : 'Nothing to undo.');
@@ -505,6 +509,7 @@ function analyse(samples, sr, { bars = null, aligned, fromTake = false }) {
       $('clearRec').hidden = false;
       setRecUi('idle');
       markSteps();
+      noteVoice(samples, aligned, kind);
       runWand(false);
     } catch (e) {
       console.error(e);
@@ -528,7 +533,66 @@ async function hearRecording() {
   src.start();
 }
 
+// ---------------- Your voice as a stem ----------------
+// Remembers how the recording lines up with the song, for "Keep my voice". Without a count-in the detected
+// notes are moved to the start, so the recording skips the same stretch.
+function noteVoice(samples, aligned, kind) {
+  const p = state.project;
+  const first = kind === 'beats' ? rt.debug.hits[0].t : rt.debug.notes[0].start;
+  const bps = p.bpm / 60;
+  rt.voice = {
+    samples, kind, bpm: p.bpm, key: p.key, bars: rt.source.bars,
+    skip: aligned ? 0 : Math.max(0, Math.floor(first * bps * 4) / 4 / bps),
+    shape: rt.source.notes.map(({ t, d, m, v }) => ({ t, d, m, v })), // only drawn, never played
+  };
+  $('keepVoice').hidden = false;
+}
+
+async function keepVoice() {
+  const v = rt.voice;
+  if (!v) return;
+  if (v.samples !== rt.sourceSamples) { toast('I couldn\'t hear anything in your last recording, so there is nothing to keep. Record it again.', true); return; }
+  const take = await Promise.resolve(takeOf(v.samples)).catch(() => null);
+  if (!take) { toast('This browser can\'t store recordings (private window?), so your voice can\'t be a stem here. You can still download it with "Save my recording".', true, 7000); return; }
+  if (rt.voice !== v) return;
+  const instrumentId = takeInstrumentId(take, v.skip);
+  if (state.stems.some((s) => s.instrumentId === instrumentId)) { toast('This recording is already in your stems.'); return; }
+  const beat = v.kind === 'beats';
+  state.stems.push({
+    id: newStemId(), name: beat ? 'Your beatbox' : 'Your voice', title: 'Recording', instrumentId, genreId: state.genreId, role: 'sfx',
+    phrase: { bars: v.bars, notes: [{ t: 0, d: v.bars * 4, m: 60, v: 1 }] },
+    sound: { ...DEFAULT_SOUND, bright: 0.9, space: 0.15, humanize: 0 }, sections: state.project.sections.map(() => true),
+    muted: false, solo: false, seed: 1, color: STEM_COLORS[state.stems.length % STEM_COLORS.length], fromOption: null,
+    voice: { kind: v.kind, bpm: v.bpm, key: v.key, shape: v.shape },
+  });
+  save(); renderStems(); markSteps(); restartIfPlaying();
+  toast(`Added ${beat ? 'your beatbox' : 'your voice'} to your stems.`);
+  requestAnimationFrame(() => celebrate(document.querySelector('#stems .stem:last-child')));
+}
+
+// A recording can't follow a new tempo or key yet, so its stem says when it no longer fits.
+function voiceMismatch(s) {
+  if (!s.voice || !isTake(s.instrumentId)) return '';
+  if (missingTakes.has(s.instrumentId)) return 'recording not on this device';
+  const p = state.project;
+  if (s.voice.bpm !== p.bpm) return `recorded at ${s.voice.bpm} BPM, the song is at ${p.bpm}`;
+  if (s.voice.kind !== 'beats' && s.voice.key !== p.key) return `sung in ${NOTE_NAMES[s.voice.key]}, the song is in ${NOTE_NAMES[p.key]}`;
+  return '';
+}
+let voiceFit = null;
+function checkVoiceStems() {
+  const off = state.stems.map((s) => [s, voiceMismatch(s)]).filter(([, why]) => why);
+  const now = off.map(([s, why]) => s.id + why).join();
+  if (now === voiceFit) return;
+  const started = voiceFit != null;
+  voiceFit = now;
+  if (!started) return;
+  renderStems();
+  if (off.length) toast(`${off[0][0].name}: ${off[0][1]}.${missingTakes.size ? '' : ' Recordings can\'t change tempo or key yet.'}`, true, 6000);
+}
+
 function clearRecording() {
+  rt.voice = null; $('keepVoice').hidden = true;
   rt.source = null; rt.sourceKind = null; rt.sourceSamples = null;
   $('detectedText').textContent = 'Nothing recorded yet. You can also skip this and let the wand write something.';
   $('srcRoll').hidden = true; $('hearRec').hidden = true; $('saveRec').hidden = true; $('clearRec').hidden = true;
@@ -664,11 +728,11 @@ function renderStems() {
         class: 'sec-cell' + (s.sections[k] ? ' on' : ''), title: `${s.sections[k] ? 'Turn off' : 'Turn on'} in ${name}`,
         onclick: () => { s.sections[k] = !s.sections[k]; save(); renderStems(); restartIfPlaying(); },
       }, cv);
-      if (s.sections[k]) requestAnimationFrame(() => drawRoll(cv, s.phrase, s.color, { drum: i.role === 'drums', beats: state.project.sectionBars * 4, faint: true }));
+      if (s.sections[k]) requestAnimationFrame(() => drawRoll(cv, s.voice ? { bars: s.phrase.bars, notes: s.voice.shape } : s.phrase, s.color, { drum: i.role === 'drums' || s.voice?.kind === 'beats', beats: state.project.sectionBars * 4, faint: true }));
       return b;
     });
     const row = el('div', { class: 'stem', style: `--c:${s.color}` },
-      el('div', { class: 'info' }, el('div', { class: 't', text: s.name }), el('div', { class: 's', text: `${s.title} · ${g.name}` })),
+      el('div', { class: 'info' }, el('div', { class: 't', text: s.name }), el('div', { class: 's', text: `${s.title} · ${voiceMismatch(s) || (s.voice ? `${s.voice.bpm} BPM` : g.name)}` })),
       ...cells,
       el('div', { class: 'ctl' },
         el('button', { class: 'tog', title: 'Play this stem on its own', onclick: () => playStem(s) }, rt.playingStem === s.id ? '■' : '▶'),
@@ -882,6 +946,8 @@ function markSteps() {
 
 // ---------------- Files and export ----------------
 function exportMidi(stems = state.stems) {
+  if (stems.length && stems.every((s) => isTake(s.instrumentId))) { toast('A voice recording has no notes to put in a MIDI file. Export it as WAV instead.'); return; }
+  stems = stems.filter((s) => !isTake(s.instrumentId));
   if (!stems.length) { toast('Nothing to export yet.'); return; }
   let ch = 0;
   const tracks = stems.map((s) => {
@@ -927,8 +993,9 @@ async function exportAllStemWavs() {
   for (const s of state.stems) await exportStemWav(s);
 }
 
-function saveProjectFile() {
-  const data = JSON.stringify({ app: 'humwave', version: 1, project: state.project, stems: state.stems }, null, 1);
+async function saveProjectFile() {
+  const recordings = await packRecordings(state.stems); // left out of the file when there are none
+  const data = JSON.stringify({ app: 'humwave', version: 1, project: state.project, stems: state.stems, recordings }, null, 1);
   downloadBytes(new TextEncoder().encode(data), `${safeName(state.project.name)}.humwave.json`, 'application/json');
   toast('Project file saved. Send it to your friend, or open it here later.');
 }
@@ -1195,6 +1262,8 @@ function wire() {
     downloadBytes(encodeWav(buf), `humwave-${kind}-${state.project.bpm}bpm-${Date.now().toString(36)}.wav`, 'audio/wav');
   };
   $('clearRec').onclick = clearRecording;
+  $('hearRec').after(el('button', { id: 'keepVoice', class: 'btn small', hidden: true, title: 'Put the recording itself in your song, next to the instruments', onclick: keepVoice }, '＋ Keep my voice'));
+  window.addEventListener('humwave:take-missing', checkVoiceStems);
   $('promptBuild').onclick = () => buildFromPrompt($('promptText').value);
   $('songBuild').onclick = () => {
     const typed = $('promptText').value.trim();
@@ -1232,7 +1301,7 @@ function wire() {
     if (act === 'stemwavs') exportAllStemWavs();
     if (act === 'midi') exportMidi();
   };
-  $('openFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openProjectFile(f); };
+  $('openFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) unpackRecordings(f).then(openProjectFile); };
   // FL Studio
   $('flBtn').onclick = () => { $('flDialog').hidden = false; renderMidiOutputs(); };
   $('flClose').onclick = () => { $('flDialog').hidden = true; };
@@ -1278,6 +1347,7 @@ function wire() {
 }
 
 wire();
+checkVoiceStems();
 renderAll();
 initVersions();
 renderHistoryUi();
@@ -1285,7 +1355,7 @@ preload(inst());
 requestAnimationFrame(vizLoop);
 
 // Small hook for automated checks.
-window.humwave = { state, rt, player, buildFromPrompt, composeFromPrompt, wandOptions, analyse, detectMelody, detectBeats, keepOption, runWand, buildMidi, renderAudio, encodeWav, stemEvents };
+window.humwave = { state, rt, player, buildFromPrompt, composeFromPrompt, wandOptions, analyse, keepVoice, saveProjectFile, openProjectFile, detectMelody, detectBeats, keepOption, runWand, buildMidi, renderAudio, encodeWav, stemEvents };
 
 // Installable app + offline support (see sw.js). Needs https or localhost.
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

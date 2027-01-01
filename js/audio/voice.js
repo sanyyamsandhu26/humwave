@@ -5,6 +5,7 @@ import { createKit } from './drums.js';
 import { createSfx } from './sfx.js';
 import { loadSoundfont } from './soundfont.js';
 import { loadSampleSet, DeepSampler } from './sampler.js';
+import { createTake } from './voicetake.js';
 import { retain, release } from './memory.js';
 
 const hz = (m) => window.Tone.Frequency(m, 'midi').toFrequency();
@@ -52,6 +53,10 @@ export class Voice {
     } else if (src.type === 'sfx') {
       const s = createSfx(src.sfx);
       s.node.connect(this.fx.input);
+      this.src = s;
+    } else if (src.type === 'take') {
+      const s = await createTake(this.inst, this.fx.input);
+      if (this.disposed) return;
       this.src = s;
     }
     await this.fx.ready;
