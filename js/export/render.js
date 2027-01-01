@@ -1,10 +1,12 @@
 // Renders stems to audio faster than real time (offline) and encodes WAV files.
 import { Voice } from '../audio/voice.js';
 import { MasterBus } from '../audio/fxchain.js';
+import { loadTakes } from '../audio/voicetake.js';
 import { instrumentById } from '../data/instruments.js';
 import { stemEvents, songBeats, audibleStems } from '../song.js';
 
 export async function renderStems(project, stems, { song = true, tail = 3, trim = false } = {}) {
+  await loadTakes(song ? audibleStems(project, stems) : stems); // a missing recording stops the export here, with a clear message
   const T = window.Tone;
   const beats = song ? songBeats(project) : Math.max(...stems.map((s) => s.phrase.bars * 4));
   const spb = 60 / project.bpm;

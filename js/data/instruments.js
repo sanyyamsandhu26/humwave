@@ -6,6 +6,8 @@
 // role decides what the magic wand writes for it: melody, chords, bass, drums or sfx.
 // fx are the instrument's starting sound settings (0..1); users and genres adjust them.
 
+import { takeInstrument } from '../audio/voicetake.js';
+
 export const CATEGORIES = [
   { id: 'drums', name: 'Drums', glyph: '◉', hint: 'Kits and beats' },
   { id: 'bass', name: 'Bass', glyph: '∿', hint: '808s, subs, bass guitar' },
@@ -184,7 +186,7 @@ export const INSTRUMENTS = [
   sf('sfx_gunshot', 'Gunshot hit', 'sfx', 'sfx', 'gunshot', [48, 72], { release: 0.4, kw: ['gunshot', 'hit'], program: 127 }),
 ];
 
-export const instrumentById = (id) => INSTRUMENTS.find((i) => i.id === id) || INSTRUMENTS[0];
+export const instrumentById = (id) => INSTRUMENTS.find((i) => i.id === id) || takeInstrument(id) || INSTRUMENTS[0];
 export const instrumentsInCategory = (cat) => INSTRUMENTS.filter((i) => i.cat === cat);
 
 // Words a user might type in "describe the sound", mapped to sound settings.

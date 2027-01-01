@@ -49,12 +49,28 @@ export class Player {
     const T = window.Tone;
     const tr = this.transport();
     const spb = 60 / tr.bpm.value;
+    if (voice.inst.src.type === 'take') { this._scheduleTake(events, voice, spb); return; }
     const part = new T.Part((time, ev) => {
       if (!(midiOut.enabled && midiOut.muteApp)) voice.play(ev.m, time, ev.d * spb, ev.v, ev);
       midiOut.note(ev.drum ? 9 : channel, ev.m, ev.v, time, ev.d * spb);
     }, events.map((e) => [`${Math.round(e.t * tr.PPQ)}i`, e]));
     part.start(0);
     this.parts.push(part);
+  }
+
+  // A recording is one long event, so when playback starts inside it (after any edit to a playing song),
+  // it has to come in from the right place instead of staying silent until its next repeat.
+  _scheduleTake(events, voice, spb) {
+    const tr = this.transport();
+    const late = (time, offset) => {
+      const at = offset / spb;
+      const ev = events.find((e) => e.t < at - 0.001 && e.t + e.d > at);
+      if (ev) voice.play(ev.m, time, (ev.t + ev.d - at) * spb, ev.v, { into: (at - ev.t) * spb });
+    };
+    tr.on('start', late);
+    const part = new window.Tone.Part((time, ev) => voice.play(ev.m, time, ev.d * spb, ev.v, ev), events.map((e) => [`${Math.round(e.t * tr.PPQ)}i`, e]));
+    part.start(0);
+    this.parts.push(part, { dispose: () => tr.off('start', late) });
   }
 
   async playSong(project, stems, { fromBeat = 0, startAt = null } = {}) {

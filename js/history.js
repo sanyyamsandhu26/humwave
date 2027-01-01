@@ -168,11 +168,34 @@ export async function saveTake(samples, sr, info = {}) {
   // Store as 16-bit to halve the size; plenty for a hum.
   const pcm = new Int16Array(samples.length);
   for (let i = 0; i < samples.length; i++) pcm[i] = Math.max(-1, Math.min(1, samples[i])) * 32767;
-  const take = { time: Date.now(), sr, length: samples.length, pcm: pcm.buffer, ...info };
-  const id = await tx('takes', 'readwrite', (s) => reqP(s.add(take)));
-  const all = await tx('takes', 'readonly', (s) => reqP(s.getAllKeys()));
-  if (all.length > MAX_TAKES) await tx('takes', 'readwrite', (s) => all.slice(0, all.length - MAX_TAKES).forEach((k) => s.delete(k)));
-  return id;
+  const saving = addTake({ time: Date.now(), sr, length: samples.length, pcm: pcm.buffer, ...info });
+  origins.set(samples, saving);
+  const take = await saving;
+  await pruneTakes();
+  return take.id;
+}
+// Stores a take as it is. Returns { id, time }, which together name it for good.
+export async function addTake(take) {
+  return { id: await tx('takes', 'readwrite', (s) => reqP(s.add(take))), time: take.time };
+}
+export async function getTake(id) { return tx('takes', 'readonly', (s) => reqP(s.get(id))); }
+// Which saved take these samples are: a promise of { id, time }, or undefined.
+const origins = new WeakMap();
+export const takeOf = (samples) => origins.get(samples);
+
+// Old takes go once there are more than MAX_TAKES, but never one that a song still plays: the open song,
+// its undo steps, and every saved version. If that can't be checked, nothing is deleted.
+let songsInUse = () => [];
+export function protectTakes(getSongsJson) { songsInUse = getSongsJson; }
+async function pruneTakes() {
+  const ids = await tx('takes', 'readonly', (s) => reqP(s.getAllKeys()));
+  if (ids.length <= MAX_TAKES) return;
+  const used = new Set();
+  const scan = (json) => { for (const m of (json || '').matchAll(/"take:(\d+):/g)) used.add(Number(m[1])); };
+  songsInUse().forEach(scan);
+  (await listVersions()).forEach((v) => scan(JSON.stringify(v.song)));
+  const old = ids.slice(0, ids.length - MAX_TAKES).filter((id) => !used.has(id));
+  if (old.length) await tx('takes', 'readwrite', (s) => old.forEach((id) => s.delete(id)));
 }
 export async function listTakes() {
   const all = await tx('takes', 'readonly', (s) => reqP(s.getAll()));
@@ -182,6 +205,7 @@ export function takeSamples(take) {
   const pcm = new Int16Array(take.pcm);
   const out = new Float32Array(pcm.length);
   for (let i = 0; i < pcm.length; i++) out[i] = pcm[i] / 32767;
+  if (take.id != null) origins.set(out, Promise.resolve({ id: take.id, time: take.time }));
   return out;
 }
 export async function deleteTake(id) { return tx('takes', 'readwrite', (s) => reqP(s.delete(id))); }
