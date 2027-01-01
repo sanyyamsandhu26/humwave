@@ -7,7 +7,6 @@ import { celebrate } from './fx.js';
 import { History, saveVersion, maybeAutoVersion, initVersions, listVersions, getVersion, deleteVersion, saveTake, listTakes, takeSamples, timeAgo } from './history.js';
 import { DEFAULT_SOUND } from './audio/fxchain.js';
 import { player } from './audio/player.js';
-import { readSwing, songSwing } from './capture/swing.js';
 import { midiOut } from './audio/midiout.js';
 import { isSoundfontLoaded, loadSoundfont } from './audio/soundfont.js';
 import { isSampleSetLoaded, loadSampleSet } from './audio/sampler.js';
@@ -21,6 +20,7 @@ import { SECTION_NAMES, songBeats, stemEvents } from './song.js';
 import { composeFromPrompt, describeSpec, PROMPT_EXAMPLES } from './compose.js';
 import { buildMidi, downloadBytes } from './export/midi.js';
 import { renderStems as renderAudio, encodeWav } from './export/render.js';
+import { readSwing, songSwing } from './capture/swing.js';
 
 const $ = (id) => document.getElementById(id);
 if (!window.Tone) { $('noTone').hidden = false; throw new Error('Tone.js missing'); }
