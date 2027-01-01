@@ -84,7 +84,7 @@ export class Player {
   }
 
   // Preview a phrase on an instrument, optionally with the rest of the song playing underneath.
-  async preview({ phrase, inst, sound, project, stems = [], withSong = false, genreId, seed }) {
+  async preview({ phrase, inst, sound, project, stems = [], withSong = false, genreId, seed, swing }) {
     await this.stop();
     const T = window.Tone;
     await T.start();
@@ -104,7 +104,7 @@ export class Player {
       });
     }
     await voice.ready;
-    const fake = { phrase, sections: [true], sound, genreId: genreId || project.genreId, instrumentId: inst.id, seed: seed || 3 };
+    const fake = { phrase, sections: [true], sound, genreId: genreId || project.genreId, instrumentId: inst.id, seed: seed || 3, swing };
     this._schedule(stemEvents(fake, project, { song: false, loopBeats: loop }), voice, 0);
     this.loopBeats = loop;
     tr.loop = true;
