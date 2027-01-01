@@ -134,6 +134,350 @@ document.addEventListener('pointerdown', (e) => {
   void t.offsetWidth;
   t.classList.add('fx-pop');
 });
+// ---------- Song map: a skyline of the whole song that you can play from, loop and paint ----------
+// One tower per beat, stacked from the parts that sound on it, in the same columns as the pads below.
+//   Click or arrow keys + Enter: play from that bar. Ring: loop one section (listening only, exports ignore it).
+//   Drag across the pads: switch many sections on or off in one go (each pad's own click does the work).
+// Reads window.humwave.state and wraps player.playSong so every start and restart respects the place you
+// picked and the loop. Recording over the song passes startAt and is left alone.
+window.addEventListener('load', function songMap() {
+  const app = window.humwave;
+  const headEl = document.getElementById('timelineHead');
+  const stemsEl = document.getElementById('stems');
+  const playBtn = document.getElementById('playSong');
+  if (!app || !app.player || !headEl || !stemsEl || !playBtn) return;
+  const { state, player } = app;
+  const mk = (tag, cls, parent) => { const n = document.createElement(tag); n.className = cls; if (parent) parent.append(n); return n; };
+
+  const map = document.createElement('div');
+  map.className = 'timeline-head song-map';
+  map.hidden = true;
+  const say = mk('section', 'sm-say', map);
+  const where = mk('span', 'sm-where', say);
+  const hint = mk('span', 'sm-hint', say);
+  const stage = mk('section', 'sm-stage', map);
+  stage.tabIndex = 0;
+  stage.setAttribute('role', 'slider');
+  stage.setAttribute('aria-label', 'Play from a bar. Arrow keys choose, Enter plays.');
+  stage.setAttribute('aria-valuemin', '1');
+  const dim = mk('canvas', 'sm-dim', stage);
+  const litBox = mk('span', 'sm-lit', stage);
+  const lit = mk('canvas', '', litBox);
+  const gate = mk('span', 'sm-gate', stage);
+  const ghost = mk('span', 'sm-ghost', stage);
+  const ghostText = mk('span', '', ghost);
+  const head = mk('span', 'sm-head', stage);
+  const bead = mk('i', '', head);
+  headEl.before(map);
+  headEl.classList.add('songmap-on');
+
+  const secBeats = () => state.project.sectionBars * 4;
+  const total = () => state.project.sections.length * secBeats();
+  const secName = (beat) => state.project.sections[Math.floor(beat / secBeats())] || '';
+  const barIn = (beat) => Math.floor((beat % secBeats()) / 4) + 1;
+  const heard = () => { const solo = state.stems.some((s) => s.solo); return state.stems.filter((s) => (solo ? s.solo : !s.muted)); };
+  let W = 0, H = 0, loopSec = -1, aimBar = 0, startBeat = null;
+
+  // ----- Playing from a place, and looping -----
+  let settling = false; // a restart is under way: see playSong below
+  const loopOn = () => loopSec >= 0 && loopSec < state.project.sections.length;
+  function applyLoop() {
+    if (player.mode !== 'song' || settling) return;
+    const tr = player.transport(), k = loopOn() ? loopSec : -1;
+    tr.loopStart = `${(k < 0 ? 0 : k * secBeats()) * tr.PPQ}i`;
+    tr.loopEnd = `${(k < 0 ? total() : (k + 1) * secBeats()) * tr.PPQ}i`;
+  }
+  const basePlay = player.playSong;
+  player.playSong = async function playSong(project, stems, opts = {}) {
+    if (opts.startAt != null) { settling = false; return basePlay.call(player, project, stems, opts); }
+    let from = startBeat != null ? startBeat : opts.fromBeat || 0;
+    startBeat = null;
+    settling = true;
+    if (loopOn() && Math.floor(from / secBeats()) !== loopSec) from = loopSec * secBeats();
+    const res = await basePlay.call(player, project, stems, { ...opts, fromBeat: from });
+    // Set the loop from inside the new run. Tone.js is still working through the last ticks of the old run here,
+    // and an old tick beyond a shorter loop would throw away the place we just chose.
+    const tr = player.transport();
+    tr.scheduleOnce(() => { settling = false; applyLoop(); }, `${Math.round(from * tr.PPQ) + 12}i`);
+    return res;
+  };
+  function playFrom(beat) {
+    if (!state.stems.length) return;
+    if (loopOn() && Math.floor(beat / secBeats()) !== loopSec) setLoop(-1); // you chose a place outside the loop
+    startBeat = beat;
+    if (player.mode === 'song') player.playSong(state.project, state.stems);
+    else playBtn.click(); // the app's own start: loading state, messages and errors stay the same
+    startBeat = null; // both paths read it at once; if a start was refused, forget it
+    land(beat);
+  }
+  function setLoop(k) {
+    loopSec = k;
+    const now = player.mode === 'song' ? player.positionBeats() : null;
+    if (k >= 0 && now != null && Math.floor((now % total()) / secBeats()) !== k) player.playSong(state.project, state.stems, { fromBeat: k * secBeats() });
+    else applyLoop();
+    dress();
+  }
+
+  // ----- Loop rings, gate, dimmed pads, words -----
+  let rings = [];
+  function buildRings() {
+    const secs = state.project.sections;
+    if (rings.length !== secs.length) {
+      rings.forEach((r) => r.remove());
+      rings = secs.map((_, k) => {
+        const b = mk('button', 'sm-loop', stage);
+        b.type = 'button';
+        b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13a7 7 0 0 0 12.5 3.3M19 11A7 7 0 0 0 6.500 7.700"/><path d="M6 3.500v4.500h4.500M18 20.500V16h-4.500"/></svg>';
+        b.style.left = `${((k + 1) / secs.length) * 100}%`;
+        b.onclick = () => setLoop(loopSec === k ? -1 : k);
+        return b;
+      });
+    }
+  }
+  function dress() {
+    const n = state.project.sections.length, on = loopOn();
+    rings.forEach((b, k) => {
+      const mine = on && k === loopSec;
+      b.setAttribute('aria-pressed', String(mine));
+      b.setAttribute('aria-label', `Loop ${state.project.sections[k]}`);
+      b.dataset.tip = mine ? 'Stop looping this section' : `Loop ${state.project.sections[k]} while you work on it`;
+    });
+    if (on) { gate.style.left = `${(loopSec / n) * 100}%`; gate.style.width = `${100 / n}%`; }
+    gate.classList.toggle('on', on);
+    lit.style.clipPath = on ? `inset(0 0 0 ${(loopSec / n) * 100}%)` : ''; // only the looped part counts as played
+    stemsEl.querySelectorAll('.stem').forEach((r) => r.querySelectorAll('.sec-cell').forEach((c, k) => c.classList.toggle('sm-out', on && k !== loopSec)));
+    words();
+  }
+  let said = '';
+  function words(beat = null) {
+    const secs = state.project.sections;
+    let key, a, b;
+    if (beat != null) { a = secName(beat); b = `bar ${barIn(beat)} of ${state.project.sectionBars}`; } else { a = 'Song map'; b = ''; }
+    const list = heard();
+    const sets = secs.map((_, k) => list.map((s) => (s.sections[k] ? 1 : 0)).join(''));
+    const empty = sets.findIndex((s) => !s.includes('1'));
+    let h;
+    if (loopOn()) h = `Looping ${secs[loopSec]}. Exports still hold the whole song.`;
+    else if (empty >= 0) h = `${secs[empty]} is silent. Switch a pad on below.`;
+    else if (list.length > 1 && sets.every((s) => s === sets[0])) h = `Every section sounds the same. Drag across the pads to thin out the ${secs[0]}.`;
+    else h = 'Click to play from any bar.';
+    key = `${a}|${b}|${h}`;
+    if (key === said) return;
+    said = key;
+    where.replaceChildren(a, ...(b ? [' ', Object.assign(document.createElement('b'), { textContent: b })] : []));
+    hint.textContent = h;
+  }
+
+  // ----- The skyline -----
+  // How busy each stem is on each beat, 0..1, scaled by its volume.
+  function measure() {
+    const beats = total(), sb = secBeats(), out = new Map(), live = new Set(heard());
+    state.stems.forEach((s) => {
+      const row = new Float32Array(beats);
+      if (live.has(s)) {
+        const len = Math.max(1, s.phrase.bars) * 4, one = new Float32Array(len);
+        s.phrase.notes.forEach((n) => {
+          const a = Math.max(0, Math.floor(n.t)), z = Math.min(len - 1, Math.floor(n.t + Math.max(0.05, n.d) - 0.001));
+          if (a < len) one[a] += 0.16 * n.v;
+          for (let i = a; i <= z; i++) one[i] = Math.max(one[i], 0.3) + 0.05 * n.v;
+        });
+        const vol = 0.35 + 0.8 * (s.sound.volume ?? 0.8);
+        for (let b = 0; b < beats; b++) if (s.sections[Math.floor(b / sb)]) row[b] = Math.min(1, one[(b % sb) % len]) * vol;
+      }
+      out.set(s.id, { color: s.color, row });
+    });
+    return out;
+  }
+  let shown = new Map(), from = null, goal = new Map(), t0 = 0, sig = '', tweening = false;
+  function paint(cv, data, bright) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.round(W * dpr), h = Math.round(H * dpr);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const c = cv.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, W, H);
+    const beats = total(), sb = secBeats(), bw = W / beats, gap = Math.min(3, bw * 0.28);
+    for (let b = 0; b < beats; b += 4) { c.fillStyle = b % sb ? 'rgba(255,255,255,.06)' : 'rgba(255,255,255,.2)'; if (b) c.fillRect(b * bw, b % sb ? H - 10 : 0, 1, H); }
+    const rows = [...data.values()];
+    let top = 2.2;
+    for (let b = 0; b < beats; b++) { let s = 0; rows.forEach((r) => { s += r.row[b] || 0; }); top = Math.max(top, s); }
+    const unit = (H - 44) / top;
+    for (let b = 0; b < beats; b++) {
+      let y = H - 5;
+      rows.forEach((r) => {
+        const v = (r.row[b] || 0) * unit;
+        if (v < 0.6) return;
+        c.fillStyle = r.color;
+        c.fillRect(b * bw + gap / 2, y - v, bw - gap, Math.max(1, v - 1.5));
+        y -= v;
+      });
+      if (bright && y < H - 6) { c.fillStyle = '#fff'; c.fillRect(b * bw + gap / 2, y - 2, bw - gap, 2); }
+    }
+  }
+  function draw(data) { paint(dim, data, false); paint(lit, data, true); }
+  function tween(now) {
+    const p = Math.min(1, (now - t0) / 520), beats = total();
+    shown = new Map();
+    new Set([...from.keys(), ...goal.keys()]).forEach((id) => {
+      const a = from.get(id), z = goal.get(id), row = new Float32Array(beats);
+      for (let b = 0; b < beats; b++) {
+        // Towers settle from left to right, with a small overshoot.
+        const q = Math.max(0, Math.min(1, p * 1.6 - (b / beats) * 0.6)), e = 1 + 2.2 * (q - 1) ** 3 + 1.2 * (q - 1) ** 2;
+        const v0 = (a && a.row[b]) || 0, v1 = (z && z.row[b]) || 0;
+        row[b] = Math.max(0, v0 + (v1 - v0) * e);
+      }
+      shown.set(id, { color: (z || a).color, row });
+    });
+    if (p < 1) { draw(shown); requestAnimationFrame(tween); } else { tweening = false; shown = goal; draw(goal); }
+  }
+  function refresh() {
+    map.hidden = !state.stems.length;
+    if (map.hidden) { sig = ''; shown = new Map(); loopSec = -1; return; }
+    if (loopSec >= state.project.sections.length) loopSec = -1;
+    buildRings();
+    stage.setAttribute('aria-valuemax', String(total() / 4));
+    dress();
+    const w = stage.clientWidth, h = stage.clientHeight;
+    const next = measure();
+    const s = `${total()}|${[...next].map(([id, r]) => `${id}${r.color}${Array.from(r.row, (v) => v.toFixed(2)).join()}`).join('/')}`;
+    const sized = w !== W || h !== H;
+    W = w; H = h;
+    if (s === sig) { if (sized && !tweening) draw(shown); return; }
+    sig = s;
+    goal = next;
+    if (reduce.matches || document.hidden) { tweening = false; shown = goal; draw(goal); return; }
+    from = shown; t0 = performance.now();
+    if (!tweening) { tweening = true; requestAnimationFrame(tween); }
+  }
+  let queued = false;
+  const later = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; refresh(); }, 30); };
+  new MutationObserver(later).observe(stemsEl, { childList: true });
+  new MutationObserver(later).observe(headEl, { childList: true });
+  stemsEl.addEventListener('input', later); // volume
+  if (window.ResizeObserver) new ResizeObserver(later).observe(stage);
+
+  // ----- Playhead: runs only while the song plays, about 30 frames a second -----
+  let running = false, last = 0;
+  function frame(now) {
+    if (player.mode !== 'song' || map.hidden) { running = false; wake(); return; }
+    requestAnimationFrame(frame);
+    if (now - last < 30) return;
+    last = now;
+    const raw = player.positionBeats();
+    if (raw == null) return;
+    const pos = raw % total(), x = pos / total();
+    head.style.transform = `translateX(${x * W}px)`;
+    litBox.style.transform = `translateX(${(x - 1) * 100}%)`;
+    lit.style.transform = `translateX(${(1 - x) * 100}%)`;
+    if (!reduce.matches) { const f = 1 - (pos % 1), big = pos % 4 < 1 ? 1.1 : 0.55; bead.style.transform = `scale(${(0.7 + big * f * f * f).toFixed(3)})`; }
+    words(pos);
+  }
+  const wake = () => {
+    const on = player.mode === 'song' && !map.hidden;
+    stage.classList.toggle('playing', on);
+    if (!on) words(); else if (!running) { running = true; requestAnimationFrame(frame); }
+  };
+  new MutationObserver(wake).observe(playBtn, { attributes: true, childList: true, subtree: true });
+
+  function land(beat) {
+    if (reduce.matches || !stage.animate) return;
+    const x = (beat / total()) * W;
+    [-1, 1].forEach((d) => {
+      const f = mk('span', 'sm-front', stage);
+      const at = (px) => `translateX(${d > 0 ? px - 90 : px}px) scaleX(${d})`;
+      f.animate([{ transform: at(x), opacity: 0.9 }, { transform: at(x + d * W * 0.45), opacity: 0 }], { duration: 620, easing: 'cubic-bezier(.1,.7,.3,1)' });
+      setTimeout(() => f.remove(), 640);
+    });
+  }
+
+  // ----- Choosing a bar: pointer and keys -----
+  function aim(bar) {
+    aimBar = Math.max(0, Math.min(total() / 4 - 1, bar));
+    const x = (aimBar * 4) / total();
+    ghost.style.transform = `translateX(${x * W}px)`;
+    ghost.classList.toggle('flip', x > 0.6);
+    ghostText.textContent = `${secName(aimBar * 4)}, bar ${barIn(aimBar * 4)}`;
+    stage.setAttribute('aria-valuenow', String(aimBar + 1));
+    stage.setAttribute('aria-valuetext', ghostText.textContent);
+    stage.classList.add('aim');
+  }
+  const barAt = (e) => { const r = stage.getBoundingClientRect(); return Math.floor(((e.clientX - r.left) / r.width) * (total() / 4)); };
+  const onRing = (e) => e.target.closest && e.target.closest('.sm-loop');
+  stage.addEventListener('pointermove', (e) => { if (onRing(e)) stage.classList.remove('aim'); else aim(barAt(e)); });
+  stage.addEventListener('pointerleave', () => stage.classList.remove('aim'));
+  stage.addEventListener('click', (e) => { if (!onRing(e)) { aim(barAt(e)); playFrom(aimBar * 4); if (e.pointerType === 'touch') stage.classList.remove('aim'); } });
+  stage.addEventListener('focus', () => { if (stage.matches(':focus-visible')) aim(aimBar); });
+  stage.addEventListener('blur', () => stage.classList.remove('aim'));
+  stage.addEventListener('keydown', (e) => {
+    if (e.target !== stage) return;
+    const bars = state.project.sectionBars;
+    const to = { ArrowRight: aimBar + 1, ArrowUp: aimBar + 1, ArrowLeft: aimBar - 1, ArrowDown: aimBar - 1, PageUp: aimBar + bars, PageDown: aimBar - bars, Home: 0, End: 1e6 }[e.key];
+    if (to != null) { e.preventDefault(); aim(to); } else if (e.key === 'Enter') { e.preventDefault(); playFrom(aimBar * 4); }
+  });
+
+  // ----- Painting across the pads -----
+  let brush = null, swallow = false;
+  const cellAt = (x, y) => { const n = document.elementFromPoint(x, y); return n && n.closest('#stems .sec-cell'); };
+  const spot = (cell) => { const row = cell.closest('.stem'); return [[...stemsEl.querySelectorAll('.stem')].indexOf(row), [...row.querySelectorAll('.sec-cell')].indexOf(cell)]; };
+  function dab(cell, x) {
+    const [r, k] = spot(cell), id = `${r}:${k}`;
+    if (brush.done.has(id)) return;
+    brush.done.add(id);
+    if (cell.classList.contains('on') === brush.on) return;
+    brush.change.push([r, k]);
+    const box = cell.getBoundingClientRect();
+    const p = mk('span', `sm-pour${brush.on ? '' : ' off'}`, cell);
+    p.style.setProperty('--from', x < box.left + box.width / 2 ? 'left' : 'right');
+  }
+  function stroke(x, y) {
+    const c = cellAt(x, y);
+    if (!c) return;
+    if (!brush.moving) {
+      if (c === brush.first) return;
+      if (!brush.first.isConnected) { brush = null; return; }
+      brush.moving = true;
+      stemsEl.classList.add('sm-painting');
+      dab(brush.first, x);
+    }
+    dab(c, x);
+  }
+  function endBrush(keep) {
+    const b = brush;
+    brush = null;
+    stemsEl.classList.remove('sm-painting');
+    stemsEl.querySelectorAll('.sm-pour').forEach((p) => p.remove());
+    if (!b || !b.moving) return;
+    swallow = true;
+    setTimeout(() => { swallow = false; }, 0);
+    if (!keep) return;
+    // Each press re-draws the list, so look the pad up again every time.
+    b.change.forEach(([r, k]) => {
+      const row = stemsEl.querySelectorAll('.stem')[r], c = row && row.querySelectorAll('.sec-cell')[k];
+      if (c && c.classList.contains('on') !== b.on) c.click();
+    });
+  }
+  stemsEl.addEventListener('pointerdown', (e) => {
+    const c = e.target.closest('.sec-cell');
+    if (!c || e.button !== 0) return;
+    brush = { id: e.pointerId, x: e.clientX, y: e.clientY, first: c, on: !c.classList.contains('on'), moving: false, done: new Set(), change: [] };
+    if (c.hasPointerCapture && c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId);
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!brush || e.pointerId !== brush.id) return;
+    if (!e.buttons) { endBrush(false); return; }
+    // Walk the line since the last event, so a fast drag doesn't jump over a pad.
+    const x0 = brush.x, y0 = brush.y, n = Math.max(1, Math.ceil(Math.hypot(e.clientX - x0, e.clientY - y0) / 12));
+    brush.x = e.clientX; brush.y = e.clientY;
+    for (let i = 1; i <= n && brush; i++) stroke(x0 + ((e.clientX - x0) * i) / n, y0 + ((e.clientY - y0) * i) / n);
+  }, { passive: true });
+  document.addEventListener('pointerup', (e) => { if (brush && e.pointerId === brush.id) endBrush(true); });
+  document.addEventListener('pointercancel', (e) => { if (brush && e.pointerId === brush.id) endBrush(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && brush && brush.moving) endBrush(false); });
+  stemsEl.addEventListener('click', (e) => { if (swallow && e.isTrusted) { e.stopPropagation(); e.preventDefault(); } }, true);
+
+  refresh();
+});
+
 document.addEventListener('animationend', (e) => { if (e.animationName === 'fx-pop') e.target.classList.remove('fx-pop'); });
 
 // ---------- Bubble tooltips: replace the plain browser tooltip with a springy bubble ----------
