@@ -1,0 +1,65 @@
+/* Song map: the skyline above the stems. One tower per beat, built from the parts that play on it.
+   Click it to play from there, loop one section, drag across the pads below to paint parts on and off.
+   Made by the songMap block in js/fx.js. Only transform and opacity are animated. */
+#timelineHead.songmap-on .playhead-track { display: none; } /* the map has its own playhead */
+.song-map { margin: 12px 0 0; align-items: stretch; }
+.song-map .sm-say { align-self: end; padding: 0 10px 8px 2px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sm-where { font-size: 20px; font-weight: 600; line-height: 1.15; color: var(--text); }
+.sm-where b { color: var(--cyan); font-weight: 600; }
+.sm-hint { font-size: 13px; line-height: 1.4; color: #b3b8cf; }
+
+.sm-stage { grid-column: 2 / span var(--secs, 4); margin: 0 9px 0 11px; /* lines up with the pads */ position: relative; height: 128px; border-radius: 14px; overflow: hidden; cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none;
+  background: linear-gradient(180deg, rgba(94, 242, 255, .03), rgba(185, 140, 255, .09)), #090b13; box-shadow: inset 0 0 0 1px var(--line2), inset 0 -18px 30px -18px rgba(94, 242, 255, .35); }
+.sm-stage:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+.sm-stage > *, .sm-lit > canvas { position: absolute; left: 0; top: 0; }
+.sm-stage canvas { width: 100%; height: 100%; display: block; pointer-events: none; }
+.sm-dim { opacity: .5; transition: opacity .3s; }
+.sm-stage.playing .sm-dim { opacity: .3; }
+/* The played part: a window slides right while the picture inside slides left, so it stays still. */
+.sm-lit { width: 100%; height: 100%; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .3s; }
+.sm-stage.playing .sm-lit { opacity: 1; }
+
+.sm-head { width: 2px; height: 100%; margin-left: -1px; background: #fff; box-shadow: 0 0 12px 1px var(--cyan); opacity: 0; pointer-events: none; }
+.sm-stage.playing .sm-head { opacity: 1; }
+.sm-head::before { content: ''; position: absolute; right: 2px; top: 0; width: 46px; height: 100%; background: linear-gradient(270deg, rgba(94, 242, 255, .32), transparent); }
+.sm-head i { position: absolute; left: -5px; bottom: 4px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 0 14px 3px var(--cyan); }
+
+.sm-ghost { width: 0; height: 100%; border-left: 2px dashed rgba(255, 255, 255, .75); opacity: 0; pointer-events: none; transition: opacity .15s; }
+.sm-stage.aim .sm-ghost { opacity: 1; }
+.sm-ghost span { position: absolute; top: 34px; left: 8px; white-space: nowrap; padding: 3px 9px; border-radius: 8px; font-size: 13px; color: #06121a; background: var(--cyan); }
+.sm-ghost.flip span { left: auto; right: 10px; }
+
+/* Landing: two fronts of light run out from the spot you chose. */
+.sm-front { width: 90px; height: 100%; opacity: 0; pointer-events: none; background: linear-gradient(90deg, transparent, rgba(94, 242, 255, .55), #fff); }
+
+/* Loop: a ring per section. Hover winds it up, on = it keeps turning and gates drop at both ends. */
+.sm-loop { z-index: 3; width: 30px; height: 30px; margin: 5px 0 0 -35px; padding: 5px; border: 0; border-radius: 50%; cursor: pointer; color: #aab0c8; background: rgba(9, 11, 19, .82); box-shadow: inset 0 0 0 1px var(--line2); transition: color .2s, box-shadow .2s; }
+.sm-loop svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; overflow: visible; transition: transform .6s cubic-bezier(.3, 1.5, .5, 1); }
+.sm-loop:hover { color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); }
+.sm-loop:hover svg { transform: rotate(-150deg); }
+.sm-loop:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.sm-loop[aria-pressed=true] { color: #1a0f02; background: var(--amber); box-shadow: 0 0 16px -2px var(--amber); }
+.sm-stage.playing .sm-loop[aria-pressed=true] svg { animation: sm-turn 2.4s linear infinite; }
+@keyframes sm-turn { to { transform: rotate(360deg); } }
+.sm-gate { height: 100%; pointer-events: none; opacity: 0; box-shadow: inset 2px 0 0 var(--amber), inset -2px 0 0 var(--amber); background: linear-gradient(180deg, rgba(255, 179, 92, .2), transparent 45%); transform: translateY(-100%); transition: transform .5s cubic-bezier(.3, 1.5, .5, 1), opacity .2s; }
+.sm-gate.on { opacity: 1; transform: none; }
+.sec-cell.sm-out { opacity: .38; }
+
+/* Painting across the pads: light pours in from the side you came from, or drains out towards it. */
+.stems .sec-cell { touch-action: pan-y; }
+.stems.sm-painting { cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.stems.sm-painting .sec-cell { cursor: crosshair; }
+.sm-pour { position: absolute; inset: 0; pointer-events: none; transform-origin: var(--from, left) center; background: linear-gradient(90deg, color-mix(in srgb, var(--c, var(--cyan)) 75%, #fff), var(--c, var(--cyan))); opacity: .75; animation: sm-pour .28s cubic-bezier(.2, .8, .3, 1) both; }
+.sm-pour.off { background: #0b0d15; opacity: .88; }
+@keyframes sm-pour { from { transform: scaleX(0); } }
+
+@media (max-width: 700px) {
+  .song-map .sm-say { grid-column: 1 / -1; padding: 0 0 4px; }
+  .sm-stage { grid-column: 1 / -1; height: 116px; }
+  .sm-loop { width: 36px; height: 36px; margin-left: -41px; padding: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sm-loop svg, .sm-gate, .sm-dim, .sm-lit, .sm-ghost { transition: none !important; }
+  .sm-loop:hover svg { transform: none; }
+  .sm-stage.playing .sm-loop[aria-pressed=true] svg, .sm-pour { animation: none !important; }
+}
