@@ -15,6 +15,7 @@ import { MicRecorder, decodeFile } from './capture/recorder.js';
 import { makeTick, findDelay, trustworthy, remember } from './capture/latency.js';
 import { detectMelody } from './capture/pitch.js';
 import { detectBeats } from './capture/beats.js';
+import { readSwing, songSwing } from './capture/swing.js';
 import { wandOptions, fingerprint } from './wand.js';
 import { SECTION_NAMES, songBeats, stemEvents } from './song.js';
 import { composeFromPrompt, describeSpec, PROMPT_EXAMPLES } from './compose.js';
@@ -458,7 +459,10 @@ function analyse(samples, sr, { bars = null, aligned, fromTake = false }) {
         rt.debug = { kind: 'melody', sr, len: samples.length, notes: mel };
         notes = mel.map((n) => ({ t: n.start * bps, d: (n.end - n.start) * bps, m: n.midi, v: n.vel, bend: n.scoop || undefined, vib: n.vib || undefined }));
       }
-      if (!aligned && notes.length) {
+      // Beats recorded to the click (or a saved take that still fits it) keep the player's own swing.
+      const feel = kind === 'beats' && (aligned || fromTake) ? readSwing(notes) : null;
+      if (feel) notes = feel.notes;
+      else if (!aligned && notes.length) {
         const off = Math.floor(notes[0].t * 4) / 4;
         notes = notes.map((n) => ({ ...n, t: n.t - off }));
       }
@@ -471,7 +475,7 @@ function analyse(samples, sr, { bars = null, aligned, fromTake = false }) {
       }
       const end = Math.max(...notes.map((n) => n.t + n.d));
       const b = bars || Math.max(1, Math.min(8, Math.ceil(end / 4 - 0.05)));
-      rt.source = { notes: notes.filter((n) => n.t < b * 4), bars: b };
+      rt.source = { notes: notes.filter((n) => n.t < b * 4), bars: b, swing: feel ? feel.swing : undefined };
       rt.sourceId++;
       rt.sourceKind = kind;
       let keyMsg = '';
@@ -492,7 +496,8 @@ function analyse(samples, sr, { bars = null, aligned, fromTake = false }) {
       const tuneMsg = tuning && Math.abs(tuning) >= 0.1 ? ` · you were ${Math.round(Math.abs(tuning) * 100)} cents ${tuning > 0 ? 'sharp' : 'flat'}, corrected` : '';
       if (kind === 'beats') {
         const c = (m) => notes.filter((n) => n.m === m).length;
-        $('detectedText').textContent = `Heard ${notes.length} hits: ${c(36)} kicks, ${c(38)} snares, ${c(42) + c(46)} hats.`;
+        const feelMsg = !feel ? '' : feel.swing > 0.5 ? ` Your swing (${Math.round(feel.swing * 100)}%) is kept.` : ' You played it straight, so it stays straight.';
+        $('detectedText').textContent = `Heard ${notes.length} hits: ${c(36)} kicks, ${c(38)} snares, ${c(42) + c(46)} hats.${feelMsg}`;
       } else {
         // Show what was actually sung (nearest notes), not a version squeezed into a scale.
         const names = rt.source.notes.slice(0, 12).map((n) => midiToName(Math.round(n.m))).join(' ');
@@ -558,6 +563,7 @@ function runWand() {
         bars: useSource ? rt.source.bars : state.project.sectionBars,
         history: rt.wandHistory, round: rt.wandRound,
       });
+      if (useSource && rt.sourceKind === 'beats') rt.options.forEach((o) => { o.swing = rt.source.swing; });
       rt.options.forEach((o) => rt.wandHistory.push({ title: o.title, fp: fingerprint(o.phrase.notes) }));
       if (rt.wandHistory.length > 60) rt.wandHistory.splice(0, rt.wandHistory.length - 60);
       rt.wandRound++;
@@ -602,7 +608,8 @@ async function previewOption(idx) {
   try { window.Tone.start(); } catch (e) { /* below */ }
   const slow = setTimeout(() => toast("Loading the instrument sounds (first time only)…"), 900);
   try {
-    await player.preview({ phrase: o.phrase, inst: inst(), sound: currentSound(), project: state.project, stems: state.withSong ? state.stems : [], withSong: state.withSong, genreId: state.genreId, seed: rt.seed });
+    const stems = !state.withSong ? [] : o.swing == null ? state.stems : state.stems.map((s) => ({ ...s, swing: o.swing }));
+    await player.preview({ phrase: o.phrase, inst: inst(), sound: currentSound(), project: state.project, stems, withSong: state.withSong, genreId: state.genreId, seed: rt.seed, swing: o.swing ?? songSwing(state.stems) });
     clearTimeout(slow);
     rt.playingOpt = idx;
     renderOptions();
@@ -625,6 +632,8 @@ function keepOption(idx) {
     phrase: JSON.parse(JSON.stringify(o.phrase)), sound: currentSound(), sections: state.project.sections.map(() => true),
     muted: false, solo: false, seed: Math.floor(Math.random() * 1e6), color: STEM_COLORS[state.stems.length % STEM_COLORS.length], fromOption: tag,
   };
+  stem.swing = o.swing ?? songSwing(state.stems);
+  if (o.swing != null) state.stems.forEach((s) => { s.swing = o.swing; }); // the whole song follows your beat
   if (o.progression && !state.project.progression) state.project.progression = o.progression;
   if (!state.stems.length) state.project.genreId = state.genreId;
   state.stems.push(stem);
@@ -725,7 +734,7 @@ async function playStem(s) {
   if (rt.playingStem === s.id) { await player.stop(); return; }
   try { window.Tone.start(); } catch (e) { /* below */ }
   const slow = setTimeout(() => toast("Loading the instrument sounds (first time only)…"), 900);
-  await player.preview({ phrase: s.phrase, inst: instrumentById(s.instrumentId), sound: s.sound, project: state.project, stems: [], withSong: false, genreId: s.genreId, seed: s.seed });
+  await player.preview({ phrase: s.phrase, inst: instrumentById(s.instrumentId), sound: s.sound, project: state.project, stems: [], withSong: false, genreId: s.genreId, seed: s.seed, swing: s.swing });
   clearTimeout(slow);
   rt.playingStem = s.id;
   renderStems();
@@ -793,10 +802,14 @@ async function buildFromPrompt(text, { again = false } = {}) {
     Object.assign(state.project, res.project);
     if (genreById(res.style.id)) state.genreId = res.style.id;
     if (before.replaced) state.stems = [];
+    // Your beat's swing leads the song; otherwise added parts follow the drums that are already there.
+    const mine = rt.sourceKind === 'beats' && res.stems.some((s) => s.role === 'drums') ? rt.source?.swing : undefined;
+    const swing = mine ?? songSwing(state.stems);
+    if (mine != null) state.stems.forEach((s) => { s.swing = mine; });
     const ids = [];
     res.stems.forEach((s) => {
       const stem = {
-        ...s, id: newStemId(), muted: false, solo: false, fromOption: null,
+        ...s, id: newStemId(), muted: false, solo: false, fromOption: null, swing: swing ?? s.swing,
         sections: state.project.sections.map((name) => { const k = SECTION_NAMES.indexOf(name); return k >= 0 ? !!s.sections[k] : true; }),
         color: STEM_COLORS[state.stems.length % STEM_COLORS.length],
       };
@@ -831,6 +844,7 @@ function undoBuild(quiet = false) {
   if (b.before.replaced) { state.stems = b.before.stems; state.project = b.before.project; }
   else {
     state.stems = state.stems.filter((s) => !b.ids.includes(s.id));
+    state.stems.forEach((s) => { const old = b.before.stems.find((x) => x.id === s.id); if (old) s.swing = old.swing; });
     if (!state.stems.length || b.before.stemCount === 0) state.project = b.before.project;
   }
   rt.lastBuild = null;

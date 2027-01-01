@@ -7,7 +7,7 @@ import { detectBeats, classify } from '../js/capture/beats.js';
 function rngf(s){return()=>{s=(s+0x6d2b79f5)>>>0;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}}
 
 // One drum sound added into x at sample i0.
-function addHit(x, sr, i0, m, amp, R) {
+export function addHit(x, sr, i0, m, amp, R) {
   const att = Math.round(sr * (0.001 + R() * 0.003));
   const dur = { 36: 0.16, 38: 0.18, 42: 0.06, 46: 0.3 }[m];
   const tau = { 36: 0.06, 38: 0.06, 42: 0.018, 46: 0.11 }[m];
