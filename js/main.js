@@ -7,6 +7,7 @@ import { celebrate } from './fx.js';
 import { History, saveVersion, maybeAutoVersion, initVersions, listVersions, getVersion, deleteVersion, saveTake, listTakes, takeSamples, timeAgo } from './history.js';
 import { DEFAULT_SOUND } from './audio/fxchain.js';
 import { player } from './audio/player.js';
+import { readSwing, songSwing } from './capture/swing.js';
 import { midiOut } from './audio/midiout.js';
 import { isSoundfontLoaded, loadSoundfont } from './audio/soundfont.js';
 import { isSampleSetLoaded, loadSampleSet } from './audio/sampler.js';
@@ -15,7 +16,6 @@ import { MicRecorder, decodeFile } from './capture/recorder.js';
 import { makeTick, findDelay, trustworthy, remember } from './capture/latency.js';
 import { detectMelody } from './capture/pitch.js';
 import { detectBeats } from './capture/beats.js';
-import { readSwing, songSwing } from './capture/swing.js';
 import { wandOptions, fingerprint } from './wand.js';
 import { SECTION_NAMES, songBeats, stemEvents } from './song.js';
 import { composeFromPrompt, describeSpec, PROMPT_EXAMPLES } from './compose.js';
@@ -563,11 +563,11 @@ function runWand() {
         bars: useSource ? rt.source.bars : state.project.sectionBars,
         history: rt.wandHistory, round: rt.wandRound,
       });
-      if (useSource && rt.sourceKind === 'beats') rt.options.forEach((o) => { o.swing = rt.source.swing; });
       rt.options.forEach((o) => rt.wandHistory.push({ title: o.title, fp: fingerprint(o.phrase.notes) }));
       if (rt.wandHistory.length > 60) rt.wandHistory.splice(0, rt.wandHistory.length - 60);
       rt.wandRound++;
       rt.playingOpt = -1;
+      if (useSource && rt.sourceKind === 'beats') rt.options.forEach((o) => { o.swing = rt.source.swing; });
       player.stop();
       renderOptions();
       $('rerollBtn').hidden = false;
