@@ -181,6 +181,194 @@ function showBubble(t) {
   b.classList.add('show');
   bubbleFor = t;
 }
+// ---------- Thumb deck: on phones, sound, play, record, ideas and stems stay under your thumb ----------
+// Presses the page's own buttons and reads only what the page shows: the class of #playSong, #recBtn and #wandBtn,
+// the record label, the level meter and the lists. One loop, asleep unless a song plays or a take runs (30 fps
+// while recording, 8 otherwise). It also tucks the top bar up to the step path once you scroll down.
+(function thumbDeck() {
+  const $ = (id) => document.getElementById(id);
+  const html = document.documentElement;
+  const deck = $('deck'), play = $('playSong'), rec = $('recBtn'), label = $('recLabel'), wand = $('wandBtn');
+  const bar = document.querySelector('.topbar'), steps = $('steps');
+  if (!deck || !play || !rec || !label || !wand) return;
+  const q = (s) => deck.querySelector(s);
+  const phone = window.matchMedia('(max-width: 760px)');
+  const tile = { sound: q('.dk-sound'), play: q('.dk-play'), wand: q('.dk-wand'), stems: q('.dk-stems') };
+  const num = q('.dk-num'), run = q('.dk-run'), line = q('.dk-line'), orb = q('.dk-rec'), meter = $('meterFill');
+  const app = () => window.humwave;
+  const glide = () => (reduce.matches ? 'auto' : 'smooth');
+  const say = (b, text) => { if (b.getAttribute('aria-label') !== text) b.setAttribute('aria-label', text); };
+  // Restarts a one-shot motion class on a tile.
+  const once = (el, cls, ms) => {
+    if (reduce.matches) return;
+    el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls);
+    setTimeout(() => el.classList.remove(cls), ms);
+  };
+
+  // Eleven bars each side of the orb; a level starts at the orb and runs outwards.
+  const BARS = 11, trail = new Array(BARS).fill(0);
+  const sides = [...deck.querySelectorAll('.dk-voice')].map((v) => trail.map(() => v.appendChild(document.createElement('i'))));
+  const drawBars = (f) => sides.forEach((side) => side.forEach((b, k) => { b.style.transform = `scaleY(${Math.max(0.09, Math.min(1, f(k))).toFixed(2)})`; }));
+
+  let mode = 'idle', running = false, last = 0;
+  function frame(t) {
+    const recording = mode === 'recording', playing = deck.classList.contains('playing');
+    if (!phone.matches || (!recording && !playing)) { running = false; return; }
+    requestAnimationFrame(frame);
+    if (t - last < (recording ? 32 : 120)) return;
+    last = t;
+    if (recording) {
+      trail.unshift(Math.min(1, (parseFloat(meter && meter.style.width) || 0) / 100));
+      trail.pop();
+      drawBars((k) => trail[k] * (1 - k * 0.045));
+    } else {
+      const p = app() && app().player, at = p && p.positionBeats();
+      run.style.transform = `scaleX(${at == null || !p.loopBeats ? 0 : ((at % p.loopBeats) / p.loopBeats).toFixed(4)})`;
+    }
+  }
+  const wake = () => { if (!running && phone.matches) { running = true; requestAnimationFrame(frame); } };
+
+  function syncPlay() {
+    const on = play.classList.contains('playing'), busy = play.classList.contains('loading') && !on;
+    deck.classList.toggle('playing', on);
+    deck.classList.toggle('loading', busy);
+    tile.play.querySelector('.dk-lbl').textContent = busy ? 'Loading' : on ? 'Stop' : 'Play';
+    say(tile.play, busy ? 'Loading the sounds' : on ? 'Stop the song' : 'Play the song');
+    if (on) { drawSections(); wake(); }
+  }
+
+  // The deck's top edge is the song: one tick where each section starts.
+  let ticks = -1;
+  function drawSections() {
+    const n = ((app() && app().state.project.sections) || []).length;
+    if (n === ticks) return;
+    ticks = n;
+    line.replaceChildren(...Array.from({ length: Math.max(0, n - 1) }, (_, k) => {
+      const i = document.createElement('i');
+      i.style.left = `${((k + 1) / n) * 100}%`;
+      return i;
+    }));
+  }
+
+  function syncRec() {
+    const text = label.textContent.trim();
+    const was = mode;
+    mode = rec.classList.contains('armed') ? 'countin' : rec.classList.contains('recording') ? 'recording' : text === 'Record' ? 'idle' : 'thinking';
+    const count = /^\d+$/.test(text);
+    ['countin', 'recording', 'thinking'].forEach((m) => deck.classList.toggle(m, m === mode));
+    deck.classList.toggle('take', mode !== 'idle');
+    const shown = mode === 'thinking' ? '…' : mode === 'idle' ? '' : text;
+    if (num.textContent !== shown) {
+      num.textContent = shown;
+      num.classList.toggle('word', !count && mode !== 'thinking');
+      if (count) once(num, 'beat', 320);
+    }
+    // Count-in: the bars light up a quarter at a time, from the orb out.
+    if (mode === 'countin') drawBars((k) => (k < (5 - Number(text)) * (BARS / 4) ? 0.45 : 0.09));
+    if (mode === 'recording' && was !== mode) { trail.fill(0); drawBars(() => 0); wake(); }
+    say(orb, mode === 'idle' ? 'Record' : mode === 'thinking' ? 'Listening to your recording' : mode === 'countin' ? 'Get ready' : count ? 'Recording' : 'Stop recording');
+    syncNext();
+  }
+
+  let sound = '';
+  function syncSound() {
+    const cat = document.querySelector('#categories .cat.active');
+    const t = document.querySelector('#instruments .inst.active .t');
+    if (!cat || !t) return;
+    const name = t.textContent.trim();
+    if (name === sound) return;
+    const first = !sound;
+    sound = name;
+    const g = cat.querySelector('.glyph');
+    tile.sound.querySelector('.dk-ico').textContent = (g && g.textContent.trim()) || '♪';
+    tile.sound.querySelector('.dk-lbl').textContent = name;
+    tile.sound.style.setProperty('--c', getComputedStyle(cat).getPropertyValue('--accent').trim() || PALETTE[0]);
+    say(tile.sound, `Sound: ${name}. Change it`);
+    if (!first) once(tile.sound, 'flip', 650);
+  }
+
+  let stems = -1;
+  function syncStems() {
+    const n = document.querySelectorAll('#stems .stem').length;
+    if (n !== stems) {
+      if (stems >= 0 && n > stems) once(tile.stems, 'drop', 750);
+      stems = n;
+      tile.stems.classList.toggle('has', n > 0);
+      tile.stems.querySelector('.dk-lbl').textContent = n === 1 ? '1 stem' : n ? `${n} stems` : 'Stems';
+      say(tile.stems, n === 1 ? 'Go to your 1 stem' : n ? `Go to your ${n} stems` : 'Go to your stems');
+    }
+    syncNext();
+  }
+  // The orb calls softly only while there is nothing yet: no stems, no ideas.
+  function syncNext() { deck.classList.toggle('calls', mode === 'idle' && !stems && !document.querySelector('#options .opt')); }
+
+  // Out of the way while you type (the keyboard needs the room) or a window is open.
+  const TYPING = 'textarea, [contenteditable], input:not([type=checkbox]):not([type=range]):not([type=file])';
+  function syncAway() {
+    const a = document.activeElement;
+    const open = [...document.querySelectorAll('.dialog-back')].some((d) => !d.hidden);
+    deck.classList.toggle('away', open || !!(a && a.matches && a.matches(TYPING)));
+  }
+
+  function measure() {
+    if (!bar || !steps) return;
+    const tuck = phone.matches ? Math.max(0, steps.offsetTop - 5) : 0;
+    html.style.setProperty('--tuck', `${tuck}px`);
+    html.style.setProperty('--bar', `${bar.offsetHeight - tuck}px`);
+  }
+
+  // Scrolls there first, then calls back, so what happens next is on screen.
+  function goTo(el, then) {
+    const r = el.getBoundingClientRect();
+    const seen = r.top >= bar.getBoundingClientRect().bottom && r.bottom <= innerHeight - deck.offsetHeight - 30;
+    if (!seen) el.scrollIntoView({ behavior: glide(), block: 'start' });
+    if (!then) return;
+    if (seen || reduce.matches) { then(); return; }
+    let done = false;
+    const go = () => { if (done) return; done = true; removeEventListener('scrollend', go); then(); };
+    addEventListener('scrollend', go);
+    setTimeout(go, 900);
+  }
+
+  let casting = false;
+  const act = {
+    sound: () => goTo($('panel1')),
+    stems: () => goTo($('panel4')),
+    play: () => play.click(),
+    // Pressed straight away: browsers only open the microphone from inside a tap.
+    rec: () => { const fresh = mode === 'idle'; rec.click(); if (fresh) goTo($('panel3')); },
+    wand: () => {
+      if (casting) return;
+      casting = true;
+      tile.wand.classList.add('wind');
+      goTo(wand.closest('.wand-box') || wand, () => {
+        casting = false;
+        tile.wand.classList.remove('wind');
+        once(tile.wand, 'cast', 900);
+        wand.click();
+      });
+    },
+  };
+  deck.addEventListener('click', (e) => { const b = e.target.closest('[data-deck]'); if (b) act[b.dataset.deck](); });
+
+  const watch = (el, fn, opt) => { if (el) new MutationObserver(fn).observe(el, opt); };
+  const cls = { attributes: true, attributeFilter: ['class'] }, deep = { childList: true, subtree: true };
+  watch(play, syncPlay, cls);
+  watch(rec, syncRec, cls);
+  watch(label, syncRec, { characterData: true, ...deep });
+  watch($('categories'), syncSound, { ...cls, ...deep });
+  watch($('instruments'), syncSound, { ...cls, ...deep });
+  watch($('stems'), syncStems, { childList: true });
+  watch($('options'), syncNext, { childList: true });
+  document.querySelectorAll('.dialog-back').forEach((d) => watch(d, syncAway, { attributes: true, attributeFilter: ['hidden'] }));
+  document.addEventListener('focusin', syncAway);
+  document.addEventListener('focusout', () => setTimeout(syncAway, 60));
+  phone.addEventListener('change', () => { measure(); syncPlay(); syncRec(); });
+  if (window.ResizeObserver && bar) new ResizeObserver(measure).observe(bar);
+  measure(); syncPlay(); syncRec(); syncSound(); syncStems(); syncAway();
+})();
+
+// ---------- Bubble tooltips, continued ----------
 function hideBubble() {
   clearTimeout(showTimer);
   if (bubble) bubble.classList.remove('show');

@@ -1,0 +1,132 @@
+/* The thumb deck: on phones, the five things you do most sit under your thumb, wherever you are on the page.
+   Logic: js/fx.js, "Thumb deck". It presses the page's own buttons, so it never does anything they don't.
+   Only transform and opacity move, there is no backdrop-filter, and the loop sleeps unless a song plays or you record.
+   Each control has its own motion. Sound: the picked instrument flips over like a card. Play: the arrow splits into
+   a stop square. Record: the deck opens and your voice runs out from the orb. Wand: the star winds up and lets go.
+   Stems: a new sheet drops onto the stack. */
+
+.deck { display: none; }
+
+@media (max-width: 760px) {
+  :root { --deck: calc(70px + env(safe-area-inset-bottom, 0px)); }
+  body { padding-bottom: calc(var(--deck) + 26px); }
+
+  /* Scrolled down, the top bar tucks away up to the step path (fx.js measures how far). */
+  .topbar { top: calc(-1 * var(--tuck, 0px)); }
+  .panel { scroll-margin: calc(var(--bar, 70px) + 10px) 0 calc(var(--deck) + 26px); }
+  .wand-box, #options { scroll-margin-top: calc(var(--bar, 70px) + 14px); }
+
+  /* Messages and the Finder's button sit above the deck. */
+  .toast, .signal { bottom: calc(var(--deck) + 44px); }
+  .finder-open { bottom: calc(var(--deck) + 16px); }
+
+  .deck { --c: #5ef2ff; position: fixed; left: 0; right: 0; bottom: 0; z-index: 18; height: var(--deck);
+    display: grid; grid-template-columns: 1fr 1fr 92px 1fr 1fr; touch-action: manipulation;
+    transition: transform .35s cubic-bezier(.2, 1.2, .4, 1), visibility 0s; }
+  .deck.away { transform: translateY(150%); visibility: hidden; transition: transform .22s ease-in, visibility 0s .22s; }
+
+  /* The body of the deck, with a bay cut out for the orb. */
+  .dk-body { position: absolute; inset: 0; background: linear-gradient(#171c2e, #0a0d17 75%);
+    -webkit-mask: radial-gradient(circle at 50% 12px, transparent 45px, #000 46px); mask: radial-gradient(circle at 50% 12px, transparent 45px, #000 46px); }
+  .dk-line, .dk-run { position: absolute; left: 0; right: 0; top: 0; height: 2px; }
+  .dk-line { background: #39415c; }
+  .dk-line i { position: absolute; top: 0; width: 2px; height: 7px; background: #59627f; }
+  .dk-run { height: 3px; transform: scaleX(0); transform-origin: 0 50%; opacity: 0; transition: opacity .3s;
+    background: linear-gradient(90deg, var(--cyan), var(--violet) 55%, var(--pink)); }
+  .deck.playing .dk-run { opacity: 1; }
+  .dk-bay { position: absolute; left: 50%; top: -34px; width: 92px; height: 92px; margin-left: -46px; border-radius: 50%; border: 2px solid #39415c;
+    background: #06080e; clip-path: inset(34px -2px -2px -2px); transition: border-color .3s; }
+
+  /* ---------- The four tiles ---------- */
+  .dk-wand { grid-column: 4; }
+  .dk-tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    min-width: 0; height: 70px; padding: 6px 4px 4px; border: 0; background: none; cursor: pointer; color: var(--text);
+    -webkit-tap-highlight-color: transparent;
+    transition: transform .38s cubic-bezier(.3, 1.35, .5, 1), opacity .2s, visibility 0s; }
+  .dk-tile:focus-visible, .dk-rec:focus-visible { outline: 2px solid #fff; outline-offset: -4px; border-radius: 16px; }
+  .dk-ico { position: relative; width: 30px; height: 30px; display: grid; place-items: center; }
+  .dk-ico svg { width: 30px; height: 30px; overflow: visible; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .dk-lbl { max-width: 100%; font-size: 12.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Sound */
+  .dk-sound .dk-ico { border-radius: 10px; font-size: 19px; line-height: 1; color: var(--c);
+    background: color-mix(in srgb, var(--c) 18%, #0c101c); border: 1px solid color-mix(in srgb, var(--c) 65%, transparent); }
+  .dk-sound .dk-lbl { white-space: normal; text-align: center; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 12px; line-height: 1.1; }
+  .dk-sound.flip .dk-ico { animation: dk-flip .6s cubic-bezier(.3, 1.3, .5, 1); }
+  .dk-sound:active .dk-ico { transform: perspective(120px) rotateY(38deg); }
+  @keyframes dk-flip { 0% { transform: perspective(120px) rotateY(-180deg) scale(.7); opacity: .2; } 60% { opacity: 1; } 100% { transform: perspective(120px) rotateY(0) scale(1); } }
+
+  /* Play: two halves of an arrow that part and square up into Stop. */
+  .dk-play { --c: var(--cyan); }
+  .dk-play path { fill: var(--cyan); stroke: var(--cyan); stroke-width: 1.5; transform-box: view-box; transform-origin: 15px 15px; transition: transform .35s var(--spring), opacity .2s; }
+  .dk-play .sq { opacity: 0; transform: rotate(-90deg) scale(.3); }
+  .deck.playing .dk-play .up { transform: translateY(-9px) scale(.3); opacity: 0; }
+  .deck.playing .dk-play .dn { transform: translateY(9px) scale(.3); opacity: 0; }
+  .deck.playing .dk-play .sq { transform: none; opacity: 1; }
+  .dk-play:active .up { transform: translate(2px, -2px); } .dk-play:active .dn { transform: translate(2px, 2px); }
+  .dk-play .ld { opacity: 0; stroke: var(--cyan); stroke-dasharray: 18 64; transform-box: view-box; transform-origin: 15px 15px; }
+  .deck.loading .dk-play .ld { opacity: 1; animation: dk-turn .8s linear infinite; }
+  .deck.loading .dk-play path { transform: scale(.55); }
+  @keyframes dk-turn { to { transform: rotate(360deg); } }
+
+  /* Wand */
+  .dk-wand { --c: var(--violet); }
+  .dk-wand .stick { stroke: #a897d6; stroke-width: 3; }
+  .dk-wand .star { fill: var(--violet); stroke: #efe6ff; stroke-width: 1; transform-box: fill-box; transform-origin: center; transition: transform .3s var(--spring); }
+  .dk-wand .mote { fill: #fff; opacity: 0; transform-box: fill-box; transform-origin: center; }
+  .dk-wand:active .star { transform: rotate(-50deg) scale(.7); }
+  .dk-wand.wind .star { animation: dk-wind .7s ease-in infinite; }
+  .dk-wand.cast .star { animation: dk-cast .8s cubic-bezier(.2, 1.4, .4, 1); }
+  .dk-wand.cast .mote { animation: dk-mote .8s ease-out both; }
+  @keyframes dk-wind { to { transform: rotate(-180deg) scale(.75); } }
+  @keyframes dk-cast { 0% { transform: rotate(-180deg) scale(.7); } 45% { transform: rotate(60deg) scale(1.7); } 100% { transform: none; } }
+  @keyframes dk-mote { 0% { opacity: 0; transform: none; } 25% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.3); } }
+
+  /* Stems */
+  .dk-stems { --c: var(--green); }
+  .dk-stems .sheet { stroke: #59627f; fill: #0f1422; transition: stroke .3s, transform .3s var(--spring); }
+  .dk-stems.has .s1 { stroke: #b98cff; } .dk-stems.has .s2 { stroke: #5ef2ff; } .dk-stems.has .s3 { stroke: var(--green); }
+  .dk-stems:active .s3 { transform: translateY(-3px); } .dk-stems:active .s1 { transform: translateY(3px); }
+  .dk-stems.drop .s3 { animation: dk-drop .7s cubic-bezier(.3, 1.5, .5, 1); }
+  .dk-stems.drop .s2, .dk-stems.drop .s1 { animation: dk-squash .7s ease-out; }
+  @keyframes dk-drop { 0% { transform: translateY(-30px) rotate(-14deg); opacity: 0; } 45% { transform: translateY(2px); opacity: 1; } 100% { transform: none; } }
+  @keyframes dk-squash { 0%, 40% { transform: none; } 55% { transform: translateY(2px); } 100% { transform: none; } }
+
+  /* ---------- The orb ---------- */
+  .dk-rec { position: absolute; left: 50%; top: -25px; width: 74px; height: 74px; margin-left: -37px; z-index: 2; padding: 0; border-radius: 50%; cursor: pointer;
+    border: 2px solid #ff86b0; color: #fff; background: radial-gradient(circle at 36% 28%, #ff8db4, #e02566 48%, #7d1040);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, .55), 0 0 22px rgba(255, 79, 139, .4); -webkit-tap-highlight-color: transparent; transition: transform .3s var(--spring); }
+  .dk-rec:active { transform: scale(.88); }
+  .dk-rec svg { position: absolute; inset: 0; margin: auto; width: 32px; height: 32px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; transition: transform .3s var(--spring), opacity .2s; }
+  .dk-rec .cap { fill: #fff; }
+  .dk-num { position: absolute; inset: 0; display: grid; place-items: center; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; opacity: 0; }
+  .dk-num.word { font-size: 15px; }
+  .dk-halo { position: absolute; inset: -2px; border-radius: 50%; border: 2px solid var(--pink); opacity: 0; pointer-events: none; }
+  .deck.calls .dk-halo { animation: dk-call 3.2s ease-out infinite; }
+  @keyframes dk-call { 0% { transform: scale(1); opacity: .7; } 45%, 100% { transform: scale(1.35); opacity: 0; } }
+
+  /* ---------- While you record: the tiles drop away and your voice fills the deck ---------- */
+  .dk-voice { position: absolute; top: 0; height: 70px; width: calc(50% - 56px); display: flex; align-items: center; justify-content: space-between; opacity: 0; transition: opacity .25s; pointer-events: none; }
+  .dk-voice.l { left: 12px; flex-direction: row-reverse; } .dk-voice.r { right: 12px; }
+  .dk-voice i { width: 5px; height: 46px; border-radius: 3px; background: linear-gradient(#b9fbff, var(--cyan) 30% 70%, #b9fbff); transform: scaleY(.09); }
+  .deck.take .dk-voice { opacity: 1; }
+  .deck.take .dk-tile { transform: translateY(78px); opacity: 0; visibility: hidden; transition: transform .28s ease-in calc(var(--i) * 35ms), opacity .2s calc(var(--i) * 35ms), visibility 0s .4s; }
+  .deck.take .dk-rec svg { transform: scale(.2); opacity: 0; }
+  .deck.take .dk-num { opacity: 1; }
+  .deck.take .dk-bay { border-color: var(--cyan); }
+  .deck.countin .dk-rec { background: radial-gradient(circle at 36% 28%, #ffd59b, #d9771d 50%, #6d3507); border-color: #ffce8f; }
+  .deck.countin .dk-voice i { background: var(--amber); }
+  .deck.thinking .dk-rec { background: radial-gradient(circle at 36% 28%, #cdb2ff, #6b3fc4 50%, #2b1660); border-color: #cdb2ff; }
+  .deck.thinking .dk-voice { opacity: 0; }
+  .deck.thinking .dk-halo { border-style: dashed; border-color: var(--violet); opacity: 1; inset: -7px; animation: dk-turn 3s linear infinite; }
+  .dk-num.beat { animation: dk-beat .3s ease-out; }
+  @keyframes dk-beat { 0% { transform: scale(1.5); } 100% { transform: none; } }
+}
+
+@media (max-width: 760px) and (prefers-reduced-motion: reduce) {
+  .deck, .deck *, .deck.take .dk-tile { animation: none !important; transition: none !important; }
+  .deck.calls .dk-halo { opacity: 0; }
+}
+
+/* The narrowest phones: the project name gives way, so the page no longer scrolls sideways. */
+@media (max-width: 360px) { .project-name { width: 130px; } }

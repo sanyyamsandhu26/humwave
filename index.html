@@ -263,6 +263,18 @@
   </div>
 
   <div id="toast" class="toast" hidden></div>
+  <!-- Thumb deck (phones): presses the page's own buttons. css/thumb-deck.css, js/fx.js "Thumb deck" -->
+  <link rel="stylesheet" href="css/thumb-deck.css" />
+  <nav id="deck" class="deck" aria-label="Quick controls">
+    <span class="dk-body" aria-hidden="true"><span class="dk-line"></span><span class="dk-run"></span></span>
+    <span class="dk-bay" aria-hidden="true"></span>
+    <span class="dk-voice l" aria-hidden="true"></span><span class="dk-voice r" aria-hidden="true"></span>
+    <button class="dk-tile dk-sound" data-deck="sound" style="--i:0"><span class="dk-ico" aria-hidden="true"></span><span class="dk-lbl">Sound</span></button>
+    <button class="dk-tile dk-play" data-deck="play" style="--i:1"><span class="dk-ico" aria-hidden="true"><svg viewBox="0 0 30 30"><path class="up" d="M9 15V5l16 10z"/><path class="dn" d="M9 15v10l16-10z"/><path class="sq" d="M8 8h14v14H8z"/><circle class="ld" cx="15" cy="15" r="13"/></svg></span><span class="dk-lbl">Play</span></button>
+    <button class="dk-rec" data-deck="rec" aria-label="Record"><span class="dk-halo" aria-hidden="true"></span><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="cap" x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg><span class="dk-num" aria-hidden="true"></span></button>
+    <button class="dk-tile dk-wand" data-deck="wand" style="--i:1"><span class="dk-ico" aria-hidden="true"><svg viewBox="0 0 30 30"><path class="stick" d="M4 26 16 14"/><circle class="mote" cx="20" cy="10" r="2" style="--dx:-16px;--dy:-6px"/><circle class="mote" cx="20" cy="10" r="2" style="--dx:4px;--dy:-18px"/><circle class="mote" cx="20" cy="10" r="2" style="--dx:15px;--dy:4px"/><circle class="mote" cx="20" cy="10" r="2" style="--dx:3px;--dy:17px"/><path class="star" d="M20 1l2.4 6.6L29 10l-6.6 2.4L20 19l-2.4-6.6L11 10l6.6-2.4z"/></svg></span><span class="dk-lbl">Ideas</span></button>
+    <button class="dk-tile dk-stems" data-deck="stems" style="--i:0"><span class="dk-ico" aria-hidden="true"><svg viewBox="0 0 30 30"><path class="sheet s1" d="M15 14l11 5.5L15 25 4 19.5z"/><path class="sheet s2" d="M15 9.5L26 15l-11 5.5L4 15z"/><path class="sheet s3" d="M15 5l11 5.5L15 16 4 10.5z"/></svg></span><span class="dk-lbl">Stems</span></button>
+  </nav>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>
