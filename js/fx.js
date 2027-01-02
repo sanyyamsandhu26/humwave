@@ -149,6 +149,287 @@ function bubbleEl() {
   }
   return bubble;
 }
+
+// ---------- Tempo pad: tap the beat in your head, and the song takes that tempo ----------
+// Nothing changes until you press Use, which goes through the BPM box, so main.js still does the work.
+// "Hear it" plays the song (or a click, if there is no song yet) at the tempo on the dial. The running light is
+// one Web Animation whose speed follows the dial, so there is no frame loop.
+(function tempoPad() {
+  const box = document.getElementById('bpm');
+  if (!box || !window.HTMLDialogElement) return;
+  const LO = 50, HI = 220;
+  const clamp = (v) => Math.max(LO, Math.min(HI, Math.round(v)));
+  const app = () => window.humwave;
+  const song = () => app().state.project;
+  // Cool when slow, hot when fast.
+  const SPEEDS = [[70, 'Slow', '#7c9cff'], [92, 'Laid back', '#5ef2ff'], [113, 'Walking pace', '#4cf0a0'], [133, 'Upbeat', '#ffd34d'], [161, 'Fast', '#ff9a4d'], [999, 'Racing', '#ff5c93']];
+  const speed = (v) => SPEEDS.find((s) => v < s[0]);
+  const turn = (v) => ((v - LO) / (HI - LO)) * 300 - 150; // degrees from the top
+  const pt = (deg, r) => `${(Math.sin((deg * Math.PI) / 180) * r).toFixed(1)} ${(-Math.cos((deg * Math.PI) / 180) * r).toFixed(1)}`;
+  const arc = (a, b, r) => `M${pt(a, r)}A${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${pt(b, r)}`;
+
+  const opener = document.createElement('button');
+  opener.type = 'button';
+  opener.className = 'tp-open';
+  opener.title = 'Tap the tempo: tap along to the tune in your head';
+  opener.setAttribute('aria-label', 'Tap the tempo');
+  opener.innerHTML = '<svg viewBox="-13 -13 26 26" aria-hidden="true"><circle class="wave" r="7.5"/><circle class="wave" r="11.5"/><circle class="skin" r="4"/></svg>';
+  (box.closest('label') || box).after(opener);
+  const dress = () => {
+    const v = clamp(Number(box.value) || 100);
+    opener.style.setProperty('--beat', `${(60 / v).toFixed(3)}s`);
+    opener.style.setProperty('--hot', speed(v)[2]);
+  };
+  ['pointerenter', 'focus'].forEach((n) => opener.addEventListener(n, dress)); // main.js can set the box without an event
+  box.addEventListener('change', dress);
+  dress();
+
+  let dlg, q, runner, genres, bpm = 100, taps = [], fit = null, settle = 0;
+
+  function build() {
+    dlg = document.createElement('dialog');
+    dlg.className = 'tp';
+    dlg.setAttribute('aria-labelledby', 'tpTitle');
+    let ticks = '';
+    for (let v = LO; v <= HI; v += 10) {
+      const a = turn(v);
+      ticks += `<path class="tp-tick" d="M${pt(a, 166)}L${pt(a, v % 20 ? 161 : 156)}"/>`;
+      if (v % 20 === 0) ticks += `<text class="tp-num" x="${pt(a, 142).replace(' ', '" y="')}">${v}</text>`;
+    }
+    const bars = '<rect x="0" width="4" height="16" rx="1.5"/><rect class="alt" x="7" width="4" height="16" rx="1.5"/><rect x="14" width="4" height="16" rx="1.5"/><rect class="alt" x="21" width="4" height="16" rx="1.5"/>';
+    dlg.innerHTML = `<div class="tp-body">
+      <div class="tp-top"><h2 id="tpTitle">Tap the beat in your head</h2>
+        <button type="button" class="tp-x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14"/><path d="M19 5L5 19"/></svg></button></div>
+      <svg class="tp-dial" viewBox="-200 -200 400 380">
+        <path class="tp-track" d="${arc(-150, 150, 180)}"/><path class="tp-band"/>${ticks}
+        <path class="tp-grab" d="${arc(-150, 150, 180)}"/>
+        <g class="tp-hand" role="slider" tabindex="0" aria-label="Tempo" aria-valuemin="${LO}" aria-valuemax="${HI}"><circle cy="-180" r="12"/></g>
+        <circle class="tp-ring" r="116"/>
+        ${[0, 90, 180, 270].map((a) => `<circle class="tp-lamp${a ? '' : ' one'}" cx="${pt(a, 116).replace(' ', '" cy="')}" r="6"/>`).join('')}
+        <g class="tp-runner"><path d="${arc(-34, 0, 116)}"/><circle cy="-116" r="8"/></g>
+        <g class="tp-pad" role="button" tabindex="0" aria-label="Tap the beat here"><circle class="skin" r="92"/><circle class="rim" r="78"/>
+          <text y="-6">TAP</text><text class="tp-count" y="24"></text></g>
+        <g class="tp-sparks"></g>
+      </svg>
+      <div class="tp-read"><button type="button" class="tp-step down" aria-label="One slower"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12"/></svg></button>
+        <div><div class="tp-val"></div><span class="tp-unit">BPM</span></div>
+        <button type="button" class="tp-step up" aria-label="One faster"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12M9 3v12"/></svg></button></div>
+      <div class="tp-folds"><button type="button" class="tp-fold half"><svg viewBox="0 0 26 16" aria-hidden="true">${bars}</svg><span></span></button>
+        <button type="button" class="tp-fold twice"><svg viewBox="0 0 26 16" aria-hidden="true">${bars}</svg><span></span></button></div>
+      <div class="tp-foot"><p class="tp-say" role="status"></p>
+      <div class="tp-acts"><button type="button" class="tp-hear"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 18h12"/><path class="arm" d="M10 17V2"/></svg><span>Hear it</span></button>
+        <button type="button" class="tp-use"><span></span></button></div></div></div>`;
+    document.body.appendChild(dlg);
+    q = (s) => dlg.querySelector(s);
+    wire();
+  }
+
+  // ----- Reading the taps -----
+  // A straight line through all the taps of one run: its slope is the beat. A gap of about two or three beats
+  // counts as missed taps, and a pause of over two seconds starts a new run.
+  function tap(at) {
+    const last = taps[taps.length - 1];
+    if (last && at - last.at < 120) return; // one finger, counted twice
+    if (!last || at - last.at > 2200) { taps = []; fit = null; }
+    const gap = last && taps.length ? at - last.at : 0;
+    const n = taps.length > 2 ? Math.max(1, Math.min(3, Math.round(gap / fit.beat))) : 1;
+    taps.push({ at, i: taps.length ? last.i + n : 0 });
+    if (taps.length > 16) taps.shift();
+    if (taps.length > 1) {
+      const N = taps.length, mi = taps.reduce((s, t) => s + t.i, 0) / N, ma = taps.reduce((s, t) => s + t.at, 0) / N;
+      const beat = taps.reduce((s, t) => s + (t.i - mi) * (t.at - ma), 0) / taps.reduce((s, t) => s + (t.i - mi) ** 2, 0);
+      const zero = ma - mi * beat;
+      const off = Math.sqrt(taps.reduce((s, t) => s + (t.at - zero - t.i * beat) ** 2, 0) / Math.max(1, N - 2)) / beat;
+      fit = { beat, zero, off };
+      let v = 60000 / beat;
+      while (v > HI) v /= 2;
+      while (v < LO) v *= 2;
+      set(v, { tapped: true });
+      if (runner) runner.currentTime = ((((at - zero) / beat) % 4) + 4) % 4 * 1000; // the light meets your hand
+    }
+    sparks();
+    say();
+  }
+  function sparks() {
+    q('.tp-sparks').innerHTML = fit ? taps.map((t, k) => `<circle class="tp-spark" r="4" opacity="${(0.25 + 0.75 * ((k + 1) / taps.length)).toFixed(2)}" cx="${pt(((t.at - fit.zero) / fit.beat) * 90, 116).replace(' ', '" cy="')}"/>`).join('') : '';
+    q('.tp-count').textContent = taps.length ? `${taps.length} tap${taps.length > 1 ? 's' : ''}` : 'four or more';
+  }
+  function dent(x, y) {
+    if (reduce.matches) return;
+    const r = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    r.setAttribute('class', 'tp-rip'); r.setAttribute('r', '90');
+    q('.tp-pad').appendChild(r);
+    const from = `translate(${x}px, ${y}px) scale(.08)`;
+    r.animate([{ transform: from, opacity: 1 }, { transform: 'none', opacity: 0 }], { duration: 520, easing: 'cubic-bezier(.1,.7,.3,1)' }).onfinish = () => r.remove();
+    setTimeout(() => r.remove(), 1500); // a hidden tab may never finish the animation
+    q('.skin').animate([{ transform: `translate(${x * 0.05}px, ${y * 0.05}px) scale(.94)` }, { transform: 'scale(1.03)', offset: 0.5 }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
+  }
+
+  // ----- The tempo on the dial -----
+  function set(v, { tapped = false } = {}) {
+    bpm = clamp(v);
+    if (!tapped) { taps = []; fit = null; sparks(); }
+    paint();
+    if (!tapped) say();
+    // The sound follows at once from the dial, but waits until you stop tapping, so it never pulls at your hand.
+    clearTimeout(settle);
+    settle = setTimeout(follow, tapped ? 900 : 60);
+  }
+  function paint() {
+    const [, , hot] = speed(bpm), recording = app().rt.rec !== 'idle';
+    dlg.style.setProperty('--hot', hot);
+    dlg.style.setProperty('--beat', `${(60 / bpm).toFixed(3)}s`);
+    q('.tp-hand').style.setProperty('--turn', `${turn(bpm)}deg`);
+    q('.tp-hand').setAttribute('aria-valuenow', bpm);
+    q('.tp-hand').setAttribute('aria-valuetext', `${bpm} BPM, ${speed(bpm)[1]}`);
+    q('.tp-val').textContent = bpm;
+    if (runner) runner.playbackRate = bpm / 60;
+    const half = Math.round(bpm / 2), twice = bpm * 2, [a, b] = range();
+    const inside = (x) => x >= a && x <= b;
+    [['.half', half, 'Half'], ['.twice', twice, 'Double']].forEach(([s, x, word]) => {
+      const el = q(s);
+      el.disabled = x < LO || x > HI;
+      el.lastElementChild.textContent = el.disabled ? word : `${word}: ${x}`;
+      el.classList.toggle('tip', !el.disabled && !inside(bpm) && inside(x));
+    });
+    const same = bpm === song().bpm;
+    q('.tp-use').disabled = same || recording;
+    q('.tp-use span').textContent = same ? `Song is at ${bpm}` : `Use ${bpm} BPM`;
+  }
+  const style = () => genres.genreById(app().state.genreId);
+  const range = () => style().bpm;
+  function say() {
+    const g = style(), [a, b] = g.bpm, el = q('.tp-say');
+    let head = speed(bpm)[1], body = `${g.name} is usually ${a} to ${b}.`;
+    if (app().rt.rec !== 'idle') { head = 'You are recording'; body = 'Finish the take before changing the tempo.'; }
+    else if (taps.length === 1) { head = 'Keep going'; body = 'Tap once on every beat.'; }
+    else if (taps.length > 1 && taps.length < 4) { head = 'Keep going'; body = `About ${bpm} so far.`; }
+    else {
+      if (taps.length) head += fit.off < 0.035 ? ', and your taps are very even' : fit.off < 0.08 ? ', and your taps agree' : '. Your taps are uneven, so keep going';
+      const tip = dlg.querySelector('.tp-fold.tip');
+      if (tip) body += ` ${tip.textContent.trim().replace(':', ' is')}, which fits.`;
+    }
+    const b1 = document.createElement('b');
+    b1.textContent = `${head}.`;
+    el.replaceChildren(b1, body);
+  }
+
+  // ----- Hear it: the song, or a click when there is no song yet -----
+  let mode = '', turnNo = 0, clicker = 0, synth = null, watch = 0, started = false;
+  const transport = () => app().player.transport();
+  function label(t) { q('.tp-hear').classList.toggle('on', !!mode); q('.tp-hear span').textContent = t || (mode ? 'Stop' : 'Hear it'); }
+  function quiet(stopSong) {
+    turnNo++;
+    clearInterval(clicker); clearInterval(watch);
+    if (synth) { const s = synth; synth = null; setTimeout(() => s.dispose(), 300); }
+    if (mode === 'song' && app().player.mode === 'song') { if (stopSong) app().player.stop(); else transport().bpm.value = song().bpm; }
+    mode = '';
+    label();
+  }
+  function follow() { if (mode === 'song' && app().player.mode === 'song') transport().bpm.value = bpm; }
+  function adopt() {
+    mode = 'song';
+    label();
+    clearInterval(watch);
+    watch = setInterval(() => { if (app().player.mode !== 'song') quiet(false); }, 250); // stopped from elsewhere
+  }
+  async function hear() {
+    if (app().rt.rec !== 'idle') { say(); return; }
+    const mine = ++turnNo, { player, state } = app(), T = window.Tone;
+    T.start();
+    started = true;
+    if (state.stems.length) {
+      label('Loading…');
+      try { await player.playSong({ ...song(), bpm }, state.stems); } catch (e) {
+        if (mine === turnNo) { quiet(true); q('.tp-say').textContent = 'The sounds could not be loaded. Check your connection and try again.'; }
+        return;
+      }
+      if (mine !== turnNo) { if (player.mode === 'song') player.stop(); return; } // closed while it loaded
+      adopt();
+      follow();
+      if (runner) runner.currentTime = 0;
+      return;
+    }
+    await player.stop();
+    if (mine !== turnNo) return;
+    mode = 'click';
+    label();
+    synth = new T.Synth({ oscillator: { type: 'triangle' }, envelope: { attack: 0.001, decay: 0.06, sustain: 0, release: 0.02 } }).connect(player.master.input);
+    let next = T.now() + 0.1, n = 0;
+    if (runner) runner.currentTime = -0.1 * (bpm / 60) * 1000 + 4000;
+    clicker = setInterval(() => {
+      if (T.now() > next + 0.3) next = T.now() + 0.05; // the tab slept
+      while (synth && next < T.now() + 0.15) { synth.triggerAttackRelease(n % 4 ? 1000 : 1500, 0.04, next, n % 4 ? 0.4 : 0.7); n++; next += 60 / bpm; }
+    }, 30);
+  }
+
+  function wire() {
+    const pad = q('.tp-pad'), dial = q('.tp-dial'), hand = q('.tp-hand'), grab = q('.tp-grab');
+    const local = (e) => { const r = dial.getBoundingClientRect(), k = 400 / r.width; return [(e.clientX - r.left) * k - 200, (e.clientY - r.top) * k - 200]; };
+    pad.addEventListener('pointerdown', (e) => {
+      e.stopPropagation(); // the pad has its own ripple
+      if (e.button) return;
+      e.preventDefault();
+      pad.focus({ preventScroll: true });
+      const [x, y] = local(e);
+      tap(e.timeStamp); dent(x, y);
+    });
+    pad.addEventListener('click', (e) => { if (e.detail === 0) { tap(e.timeStamp); dent(0, 0); } }); // a screen reader's press
+    const drag = (e) => {
+      const [x, y] = local(e);
+      const a = Math.max(-150, Math.min(150, (Math.atan2(x, -y) * 180) / Math.PI));
+      const v = clamp(LO + ((a + 150) / 300) * (HI - LO));
+      if (v !== bpm) set(v);
+    };
+    grab.addEventListener('pointerdown', (e) => { if (e.button) return; e.preventDefault(); grab.setPointerCapture(e.pointerId); drag(e); dial.classList.add('drag'); });
+    grab.addEventListener('pointermove', (e) => { if (dial.classList.contains('drag')) drag(e); });
+    ['pointerup', 'pointercancel'].forEach((n) => grab.addEventListener(n, () => dial.classList.remove('drag')));
+    q('.down').onclick = () => set(bpm - 1);
+    q('.up').onclick = () => set(bpm + 1);
+    q('.half').onclick = () => set(bpm / 2);
+    q('.twice').onclick = () => set(bpm * 2);
+    q('.tp-hear').onclick = () => { if (mode) quiet(true); else hear(); };
+    q('.tp-use').onclick = () => {
+      box.value = bpm;
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+      opener.classList.remove('set'); void opener.offsetWidth; opener.classList.add('set');
+      setTimeout(() => opener.classList.remove('set'), 1000);
+      shut(true); // a song you are hearing carries on at its new tempo
+    };
+    dlg.addEventListener('keydown', (e) => {
+      e.stopPropagation(); // the page's own shortcuts stay out of the window
+      if (e.target === pad && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (!e.repeat) { tap(e.timeStamp); dent(0, 0); } return; }
+      const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key];
+      if (e.target === hand && by) { e.preventDefault(); set(bpm + by); }
+    });
+    q('.tp-x').onclick = shut;
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) shut(); });
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); shut(); }); // Esc
+  }
+  function shut(keep) {
+    clearTimeout(settle);
+    quiet(started && keep !== true); // a song that was already playing keeps playing, at its own tempo
+    if (runner) { runner.cancel(); runner = null; }
+    dlg.close();
+  }
+  opener.onclick = async () => {
+    if (!app()) return;
+    genres = genres || await import('./data/genres.js');
+    if (!dlg) build();
+    if (dlg.open) return;
+    started = false;
+    bpm = clamp(song().bpm);
+    dlg.showModal();
+    if (!reduce.matches) runner = q('.tp-runner').animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 4000, iterations: Infinity });
+    q('.tp-band').setAttribute('d', arc(turn(Math.max(LO, range()[0])), turn(Math.min(HI, range()[1])), 180));
+    if (app().player.mode === 'song') {
+      adopt();
+      if (runner) runner.currentTime = ((app().player.positionBeats() || 0) % 4) * 1000;
+    }
+    set(bpm);
+    q('.tp-pad').focus();
+  };
+})();
 function tipText(t) {
   // Keep the text for screen readers in aria-label; move it out of title so the browser doesn't show its own box.
   if (t.hasAttribute('title')) {
