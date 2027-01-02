@@ -1,0 +1,112 @@
+/* ---------- Tempo pad ----------
+   A small drum pad beside the BPM box opens a dial: tap the beat of the tune in your head and the song takes
+   that tempo. A light runs round the pad once a bar at the real speed, and every tap leaves a spark where it
+   fell, so an even hand stacks them on four points. Hue follows speed (--hot). Only transform and opacity move. */
+
+.song-controls .tp-open { --hot: #5ef2ff; flex: none; width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 1px solid var(--line2); background: var(--bg2); cursor: pointer; display: inline-grid; place-items: center; transition: border-color .2s; }
+.song-controls .tp-open:hover, .song-controls .tp-open:focus-visible { border-color: var(--hot); outline: none; }
+.song-controls .tp-open svg { width: 26px; height: 26px; overflow: visible; fill: none; stroke: none; }
+.song-controls .tp-open .skin { fill: var(--hot); transition: transform .12s; }
+.song-controls .tp-open .wave { stroke: var(--hot); stroke-width: 1.6; }
+.song-controls .tp-open .wave + .wave { opacity: .4; }
+.tp-open:active .skin { transform: scale(.72); }
+.tp-open:hover .skin { animation: tp-skin var(--beat, .6s) ease-out infinite; }
+.tp-open:hover .wave { animation: tp-wave var(--beat, .6s) ease-out infinite; }
+.tp-open.set .skin { animation: tp-skin .3s ease-out 3; }
+@keyframes tp-skin { 0% { transform: scale(.66); } 45% { transform: scale(1.12); } 100% { transform: none; } }
+@keyframes tp-wave { 0% { transform: scale(.5); opacity: 1; } 100% { transform: scale(1.25); opacity: 0; } }
+
+dialog.tp { --hot: #5ef2ff; width: min(800px, 96vw); max-width: none; max-height: 94vh; padding: 0; border: 1px solid color-mix(in srgb, var(--hot) 45%, var(--line2)); border-radius: 22px; color: var(--text); background: radial-gradient(520px 420px at 28% 52%, color-mix(in srgb, var(--hot) 13%, transparent), transparent 70%), #0b0e17; box-shadow: 0 30px 90px rgba(0, 0, 0, .65); overflow: auto; }
+dialog.tp::backdrop { background: rgba(3, 4, 9, .72); }
+dialog.tp[open] { animation: tp-in .4s cubic-bezier(.2, 1.3, .4, 1); }
+@keyframes tp-in { from { opacity: 0; transform: scale(.86); } }
+.tp-body { display: grid; grid-template-columns: minmax(0, 390px) minmax(0, 1fr); grid-template-rows: auto auto auto 1fr; gap: 0 26px; padding: 20px 24px 22px; }
+.tp-top { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tp-top h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.tp-x { width: 40px; height: 40px; flex: none; border-radius: 50%; border: 1px solid var(--line2); background: transparent; cursor: pointer; display: grid; place-items: center; }
+.tp-x svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.tp-x path { transform-origin: 12px 12px; transition: transform .25s; }
+.tp-x:hover { border-color: var(--text); }
+.tp-x:hover path { transform: scale(.55); }
+
+/* The dial */
+.tp-dial { grid-row: 2 / span 3; display: block; width: 100%; max-width: 390px; margin: 0 auto; overflow: visible; user-select: none; -webkit-user-select: none; }
+.tp-track, .tp-grab { fill: none; stroke: #222839; stroke-width: 10; stroke-linecap: round; }
+.tp-grab { stroke: transparent; stroke-width: 46; pointer-events: stroke; cursor: grab; touch-action: none; }
+.tp-dial.drag .tp-grab { cursor: grabbing; }
+.tp-band { fill: none; stroke: color-mix(in srgb, var(--hot) 60%, transparent); stroke-width: 10; stroke-linecap: round; }
+.tp-tick { stroke: #4a516b; stroke-width: 2; }
+.tp-num { fill: #a3a9c2; font-size: 15px; text-anchor: middle; dominant-baseline: central; }
+.tp-hand { transform: rotate(var(--turn, 0deg)); transition: transform .45s cubic-bezier(.3, 1.5, .5, 1); pointer-events: none; outline: none; }
+.tp-dial.drag .tp-hand { transition: none; }
+.tp-hand circle { fill: #fff; stroke: var(--hot); stroke-width: 5; }
+.tp-hand:focus-visible circle { stroke-width: 9; }
+.tp-ring { fill: none; stroke: #2b3247; stroke-width: 1.5; }
+.tp-lamp { fill: #343c55; }
+.tp-lamp.one { fill: #6d7696; }
+.tp-runner circle { fill: var(--hot); }
+.tp-runner path { fill: none; stroke: var(--hot); stroke-width: 4; stroke-linecap: round; opacity: .4; }
+.tp-spark { fill: #fff; stroke: var(--hot); stroke-width: 1.5; }
+.tp-pad { cursor: pointer; outline: none; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.tp-pad .skin { fill: color-mix(in srgb, var(--hot) 18%, #121726); stroke: var(--hot); stroke-width: 2.5; }
+.tp-pad .rim { fill: none; stroke: color-mix(in srgb, var(--hot) 40%, transparent); stroke-width: 1.5; }
+.tp-pad:hover .skin { fill: color-mix(in srgb, var(--hot) 26%, #121726); }
+.tp-pad:focus-visible .skin { stroke-width: 6; }
+.tp-pad text { fill: #fff; font-size: 30px; font-weight: 700; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.tp-pad .tp-count { font-size: 15px; font-weight: 400; fill: #c3c8dc; }
+.tp-rip { fill: none; stroke: #fff; stroke-width: 3; pointer-events: none; }
+
+/* The reading */
+.tp-read { align-self: end; display: flex; align-items: center; gap: 12px; }
+.tp-val { min-width: 2.9ch; font-size: 76px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; color: var(--hot); }
+.tp-unit { display: block; font-size: 14px; color: #c3c8dc; text-align: center; }
+.tp-step { width: 44px; height: 44px; flex: none; border-radius: 14px; border: 1px solid var(--line2); background: var(--bg2); cursor: pointer; display: grid; place-items: center; }
+.tp-step:hover, .tp-fold:hover:not(:disabled) { border-color: var(--hot); }
+.tp-step svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; fill: none; transition: transform .2s; }
+.tp-step.down:hover svg { transform: translateX(-4px); }
+.tp-step.up:hover svg { transform: translateX(4px); }
+.tp-folds { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.tp-fold { display: inline-flex; align-items: center; gap: 9px; min-height: 42px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--line2); background: var(--bg2); cursor: pointer; }
+.tp-fold:disabled { opacity: .4; cursor: default; }
+.tp-fold svg { width: 26px; height: 16px; fill: var(--hot); }
+.tp-fold.tip { border-color: var(--hot); background: color-mix(in srgb, var(--hot) 16%, var(--bg2)); }
+/* Half: every second bar drops out. Double: the missing bars jump in. */
+.tp-fold rect { transition: transform .3s cubic-bezier(.3, 1.7, .5, 1), opacity .2s; }
+.tp-fold.half:hover:not(:disabled) .alt { transform: translateY(14px); opacity: 0; }
+.tp-fold.twice .alt { transform: scaleY(.15); opacity: .35; }
+.tp-fold.twice:hover:not(:disabled) .alt { transform: none; opacity: 1; }
+.tp-say { min-height: 66px; margin: 16px 0 0; font-size: 14px; line-height: 1.55; color: #c3c8dc; }
+.tp-say b { color: var(--text); font-weight: 600; display: block; }
+.tp-acts { display: flex; flex-wrap: wrap; align-items: start; gap: 10px; margin-top: 16px; }
+.tp-acts button { min-height: 46px; border-radius: 14px; padding: 0 18px; cursor: pointer; font-weight: 600; }
+.tp-hear { display: inline-flex; align-items: center; gap: 10px; border: 1px solid var(--line2); background: var(--bg2); }
+.tp-hear:hover { border-color: var(--hot); }
+.tp-hear svg { width: 20px; height: 20px; stroke: var(--hot); stroke-width: 2.4; stroke-linecap: round; fill: none; overflow: visible; }
+.tp-hear .arm { transform: rotate(-24deg); transition: transform .3s; }
+.tp-hear:hover .arm { transform: rotate(24deg); }
+.tp-hear.on .arm { animation: tp-arm calc(var(--beat, .6s) * 2) ease-in-out infinite; }
+@keyframes tp-arm { 0%, 100% { transform: rotate(-24deg); } 50% { transform: rotate(24deg); } }
+.tp-use { position: relative; overflow: hidden; border: 1px solid var(--hot); background: color-mix(in srgb, var(--hot) 20%, #0b0e17); color: #fff; }
+.tp-use::before { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--hot) 45%, transparent); transform: translateX(-101%); transition: transform .35s ease-out; }
+.tp-use:hover:not(:disabled)::before { transform: none; }
+.tp-use span { position: relative; }
+.tp-use:disabled { opacity: .5; cursor: default; }
+.tp button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+@media (max-width: 700px) {
+  .tp-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; padding: 14px 16px 18px; }
+  .tp-top h2 { font-size: 18px; }
+  .tp-dial { grid-row: auto; order: 1; max-width: 310px; }
+  .tp-read { justify-content: center; }
+  .tp-val { font-size: 56px; }
+  .tp-folds { order: 2; justify-content: center; margin-top: 4px; }
+  .tp-foot { order: 3; }
+  .tp-say { text-align: center; margin-top: 12px; }
+  .tp-acts { margin-top: 8px; }
+  .tp-acts button { flex: 1; justify-content: center; padding: 0 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.tp[open], .tp-open *, .tp-hear .arm { animation: none !important; }
+  .tp *, .tp *::before, .tp-open * { transition: none !important; }
+  .tp-runner { display: none; }
+}
